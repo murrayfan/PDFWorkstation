@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Distribution / Packaging
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Virtual Environment
+.venv/
+env/
+venv/
+ENV/
+
+# Temporary Test Files & Outputs
+*.png
+*.pdf
+test_output_pdf/
+test_improved_output/
+wide_test_output/
+sample_test.xlsx
+wide_test.xlsx
+test_layout.py
+test_pdf.py
+test_comfort.py
+test_render_fix.py
+test_run.py
+test_wide_table.py
+
+# PyInstaller spec cache
+*.spec
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
