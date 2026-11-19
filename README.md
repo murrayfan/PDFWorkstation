@@ -1,67 +1,46 @@
-# Excel 工作表獨立 PDF 轉檔工具 (Excel Sheet to PDF Converter)
+# PDF 全能大師 (PDF Master Toolbox)
 
-使用 **Python + uv + PySide6** 打造的現代化視窗工具。  
-可將 `.xlsx`、`.xls`、`.xlsm` 檔案拖入或指定路徑後，將其中的**每個工作表 (Worksheet) 獨立匯出為個別的 PDF 檔案**。
-
----
-
-## 🌟 核心特色
-
-1. **支援拖曳操作 (Drag & Drop)**：
-   - 支援單個或多個 Excel 檔案直接拖入視窗，亦提供傳統檔案選擇對話框。
-2. **雙引擎智慧轉檔 (Dual-Engine Architecture)**：
-   - **微軟 Excel 原生引擎 (COM)**：若本機已安裝 Microsoft Office，100% 原版匯出，排版、圖表、分頁零跑版。
-   - **內建獨立引擎 (免裝 Office)**：若目標電腦未安裝微軟 Office，自動平滑切換為內建渲染引擎，照常輸出清晰的向量 PDF！
-3. **多執行緒後台轉檔**：
-   - 轉檔過程流暢不卡頓，具備即時進度條與詳細日誌。
-4. **輸出彈性**：
-   - 支援「原目錄輸出」或「自訂目錄輸出」，支援包含/排除隱藏工作表。
-5. **已打上數位簽章的綠色單一執行檔 (.exe)**：
-   - 支援 Authenticode SHA-256 數位簽章與 DigiCert 權威時間戳，防竄改且免安裝 Python 即開即用。
+使用 **Python + uv + PySide6 + PyMuPDF + pdf2docx + pypdf** 打造的本機離線全功能 PDF 工作台。  
+具備類似 **[iLovePDF](https://www.ilovepdf.com/zh-tw)** 的高頻實用功能，**100% 本機離線處理，零資料外洩風險**，適合處理機密財務、人事與商業文件！
 
 ---
 
-## 🚀 數位簽章腳本：`sign_exe.ps1` 使用說明
+## 🌟 核心功能一覽 (iLovePDF 離線對應版)
 
-專案內建的 [`sign_exe.ps1`](file:///D:/PY_Projects/sign_exe.ps1) 支援**三大簽章模式**：
+| 功能模組 | 圖示 | 功能說明 | 核心技術 |
+| :--- | :---: | :--- | :--- |
+| **Excel 轉 PDF** | 📊 | 將 Excel 每個工作表獨立轉為單一 PDF，支援**滿版大字、寬度防換行截斷、強制保留格線**。 | 雙引擎 (COM + 向量繪圖) |
+| **PDF 合併** | 🔗 | 將多個 PDF 拖曳加入、自由上下移動調整順序，一鍵合併為單一文件。 | `pypdf.PdfWriter` |
+| **PDF 分割 / 提取** | ✂️ | 支援「每 1 頁拆成獨立 PDF」或「指定自訂頁碼範圍 (例如 `1-3, 5, 8-10`)」提取。 | `pypdf.PdfReader` |
+| **PDF 轉 Word** | 📝 | 高保真將 PDF 轉為 `.docx`，保留原始表格邊框、段落結構、字體樣式與圖像。 | `pdf2docx` (AI 版面還原) |
+| **PDF 轉 圖片** | 🖼️ | 支援 150/200/300 DPI 超高解析度將每頁導出為高品質 PNG 或 JPG 圖像。 | `pymupdf` (極速光柵化) |
+| **浮水印 & 密碼保護** | 🔒 | 批次加入半透明傾斜文字浮水印、AES-128 高強度密碼加密保護、解除既有密碼。 | `pymupdf` + `pypdf` |
 
-### 模式 1：自訂自簽憑證（最簡單、快速）
-```powershell
-# 預設簽名 (自動建立 5 年效期自簽憑證 + DigiCert 時間戳)
-powershell -ExecutionPolicy Bypass -File .\sign_exe.ps1
+---
 
-# 自訂發布者名稱
-powershell -ExecutionPolicy Bypass -File .\sign_exe.ps1 -PublisherName "您的公司或團隊名稱" -Organization "資訊部"
+## 🚀 快速開始
+
+### 1. 本地啟動開發模式
+```bash
+python -m uv run python main.py
 ```
 
-### 模式 2：使用公司網域憑證 (指紋模式，推薦企業使用)
-```powershell
-# 1. 查詢電腦中現有的代碼簽名憑證指紋
-Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Format-Table Subject, Thumbprint
-
-# 2. 帶入指紋執行簽名
-powershell -ExecutionPolicy Bypass -File .\sign_exe.ps1 -CertThumbprint "您的憑證指紋"
+### 2. 重新打包為獨立 EXE
+雙擊滑鼠執行 `build.bat`，或在命令列執行：
+```bash
+python -m uv run pyinstaller --noconsole --onefile --clean --name "PDFMasterToolbox" main.py
 ```
+打包完成後將自動調用 `sign_exe.ps1` 蓋上 Authenticode 數位簽章與 DigiCert 權威時間戳！
 
-### 模式 3：使用外部 PFX 憑證檔案
-```powershell
-powershell -ExecutionPolicy Bypass -File .\sign_exe.ps1 -PfxPath "C:\path\to\cert.pfx" -PfxPassword "憑證密碼"
-```
+- 執行檔路徑：👉 `D:\PY_Projects\dist\PDFMasterToolbox.exe`
 
 ---
 
-## 🛠️ 其他常用腳本清單
+## 📂 專案檔案結構
 
-| 腳本檔案 | 說明 | 執行方式 |
-| :--- | :--- | :--- |
-| [`build.bat`](file:///D:/PY_Projects/build.bat) | **一鍵全自動建置**：PyInstaller 打包 + 自動執行數位簽署 | 雙擊滑鼠直接執行 |
-| [`verify_signature.ps1`](file:///D:/PY_Projects/verify_signature.ps1) | **驗證簽章腳本**：查看 EXE 的簽署者、憑證指紋、時間戳資訊 | `powershell -ExecutionPolicy Bypass -File .\verify_signature.ps1` |
-| [`install_cert.ps1`](file:///D:/PY_Projects/install_cert.ps1) | **憑證匯入腳本**：將公鑰註冊至本機受信任發行者，消除警示 | `powershell -ExecutionPolicy Bypass -File .\install_cert.ps1` |
-
----
-
-## 📚 專案文檔與專題筆記
-
-- 🛡️ [`CODE_SIGNING_GUIDE.md`](file:///D:/PY_Projects/CODE_SIGNING_GUIDE.md)：**數位簽章專題深度實戰筆記**（包含加密原理、自簽 vs 網域 vs 商業憑證、時間戳記、企業 GPO 部署與排錯指南）。
-- 📘 [`PROJECT_DEV_NOTES.md`](file:///D:/PY_Projects/PROJECT_DEV_NOTES.md)：整體專案實踐筆記與模組架構回顧。
-- 📑 [`DESIGN_AND_EXPLANATION.md`](file:///D:/PY_Projects/DESIGN_AND_EXPLANATION.md)：程式碼逐行詳解與系統邊界防護機制。
+- [`main.py`](file:///D:/PY_Projects/main.py)：全新升級的卡片式分頁工作台主程式。
+- [`pdf_tools.py`](file:///D:/PY_Projects/pdf_tools.py)：iLovePDF 核心工具庫（合併、分割、轉 Word、轉圖片、浮水印、加密解鎖）。
+- [`converter.py`](file:///D:/PY_Projects/converter.py)：Excel 轉 PDF 專用雙引擎模組。
+- [`build.bat`](file:///D:/PY_Projects/build.bat)：Windows 一鍵自動化打包與數位簽章腳本。
+- [`sign_exe.ps1`](file:///D:/PY_Projects/sign_exe.ps1)：Authenticode 數位簽署腳本（支援自簽、網域憑證、外部 PFX）。
+- `dist/PDFMasterToolbox.exe`：已打包完成、包含全部 6 大功能的單一獨立綠色執行檔。

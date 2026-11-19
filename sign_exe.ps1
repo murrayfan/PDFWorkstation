@@ -1,5 +1,5 @@
 param (
-    [string]$ExePath = "dist\ExcelSheetToPDF.exe",
+    [string]$ExePath = "dist\PDFMasterToolbox.exe",
     
     # Mode 1: Use certificate thumbprint (for Domain or Local Machine certs)
     [string]$CertThumbprint = "",
@@ -15,14 +15,18 @@ param (
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " Authenticode Code Signing Started..." -ForegroundColor Cyan
-Write-Host "==========================================================" -ForegroundColor Cyan
-
 if (-not (Test-Path $ExePath)) {
-    Write-Error "Target EXE not found: $ExePath"
-    exit 1
+    if (Test-Path "dist\ExcelSheetToPDF.exe") {
+        $ExePath = "dist\ExcelSheetToPDF.exe"
+    } else {
+        Write-Error "Target EXE not found: $ExePath"
+        exit 1
+    }
 }
+
+Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host " Authenticode Code Signing Started for $ExePath..." -ForegroundColor Cyan
+Write-Host "==========================================================" -ForegroundColor Cyan
 
 $cert = $null
 
