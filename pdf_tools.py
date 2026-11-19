@@ -261,3 +261,190 @@ class PDFMasterTools:
             writer.write(f)
         writer.close()
         return output_path
+
+    # ==================== 【新擴充 5 大剛需功能】 ====================
+
+    # 9. 圖片轉 PDF (JPG/PNG to PDF)
+    @staticmethod
+    def images_to_pdf(
+        image_paths: List[str],
+        output_pdf: str,
+        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None
+    ) -> str:
+        doc = fitz.open()
+        total = len(image_paths)
+        for idx, img_path in enumerate(image_paths, start=1):
+            if progress_cb:
+                progress_cb({
+                    "type": "info",
+                    "message": f"正在合併圖片 [{idx}/{total}]: {os.path.basename(img_path)}"
+                })
+            img = fitz.open(img_path)
+            rect = img[0].rect
+            pdfbytes = img.convert_to_pdf()
+            img.close()
+            img_pdf = fitz.open("pdf", pdfbytes)
+            page = doc.new_page(width=rect.width, height=rect.height)
+            page.show_pdf_page(rect, img_pdf, 0)
+            img_pdf.close()
+            
+        doc.save(output_pdf)
+        doc.close()
+        return output_pdf
+
+    # 10. 旋轉 PDF (Rotate PDF)
+    @staticmethod
+    def rotate_pdf(
+        pdf_path: str,
+        output_pdf: str,
+        angle: int = 90, # 90, 180, 270
+        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None
+    ) -> str:
+        doc = fitz.open(pdf_path)
+        total = len(doc)
+        for idx, page in enumerate(doc, start=1):
+            page.set_rotation((page.rotation + angle) % 360)
+            if progress_cb:
+                progress_cb({"type": "info", "message": f"已旋轉第 {idx}/{total} 頁"})
+        doc.save(output_pdf)
+        doc.close()
+        return output_pdf
+
+    # 11. 加入頁碼 (Page Numbers)
+    @staticmethod
+    def add_page_numbers(
+        pdf_path: str,
+        output_pdf: str,
+        style: str = "number_total", # 'number_total' (1 / 10), 'simple' (1)
+        font_size: int = 11,
+        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None
+    ) -> str:
+        doc = fitz.open(pdf_path)
+        total = len(doc)
+        for idx, page in enumerate(doc, start=1):
+            if style == "number_total":
+                txt = f"{idx} / {total}"
+            else:
+                txt = f"第 {idx} 頁"
+            
+            rect = page.rect
+            # 計算水平置中位置 (大約置中偏底端 22 pt)
+            text_width = len(txt) * 6
+            pt = fitz.Point(rect.width / 2 - (text_width / 2), rect.height - 22)
+            page.insert_text(pt, txt, fontsize=font_size, color=(0.25, 0.25, 0.25))
+            if progress_cb:
+                progress_cb({"type": "info", "message": f"已標註頁碼: {idx}/{total}"})
+        
+        doc.save(output_pdf)
+        doc.close()
+        return output_pdf
+
+    # 12. PDF 壓縮 (Compress PDF)
+    @staticmethod
+    def compress_pdf(
+        pdf_path: str,
+        output_pdf: str,
+        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None
+    ) -> str:
+        if progress_cb:
+            progress_cb({"type": "info", "message": f"正在深度重構與壓縮資料流: {os.path.basename(pdf_path)}..."})
+        doc = fitz.open(pdf_path)
+        # 使用最高等級清理廢棄物件、壓縮資料流與圖片
+        doc.save(
+            output_pdf,
+            garbage=4,
+            deflate=True,
+            clean=True,
+            deflate_images=True,
+            deflate_fonts=True
+        )
+        doc.close()
+        return output_pdf
+
+    # 13. Word 轉 PDF (Office COM 引擎)
+    @staticmethod
+    def word_to_pdf(
+        doc_path: str,
+        output_pdf: Optional[str] = None,
+        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None
+    ) -> str:
+        abs_doc_path = os.path.abspath(doc_path)
+        if not output_pdf:
+            output_pdf = str(Path(abs_doc_path).with_suffix(".pdf"))
+        
+        abs_output_pdf = os.path.abspath(output_pdf)
+        if progress_cb:
+            progress_cb({"type": "info", "message": f"正在調用 Microsoft Word 引擎轉檔: {os.path.basename(doc_path)}..."})
+
+        import pythoncom
+        import win32com.client
+
+        pythoncom.CoInitialize()
+        word = None
+        doc = None
+        try:
+            word = win32com.client.DispatchEx("Word.Application")
+            word.Visible = False
+            word.DisplayAlerts = False
+            doc = word.Documents.Open(abs_doc_path, ReadOnly=True)
+            # 17 = wdExportFormatPDF
+            doc.ExportAsFixedFormat(abs_output_pdf, 17)
+        finally:
+            if doc:
+                try:
+                    doc.Close(SaveChanges=False)
+                except Exception:
+                    pass
+            if word:
+                try:
+                    word.Quit()
+                except Exception:
+                    pass
+            del doc
+            del word
+            pythoncom.CoUninitialize()
+
+        return abs_output_pdf
+
+    # 14. PowerPoint 轉 PDF (Office COM 引擎)
+    @staticmethod
+    def ppt_to_pdf(
+        ppt_path: str,
+        output_pdf: Optional[str] = None,
+        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None
+    ) -> str:
+        abs_ppt_path = os.path.abspath(ppt_path)
+        if not output_pdf:
+            output_pdf = str(Path(abs_ppt_path).with_suffix(".pdf"))
+        
+        abs_output_pdf = os.path.abspath(output_pdf)
+        if progress_cb:
+            progress_cb({"type": "info", "message": f"正在調用 Microsoft PowerPoint 引擎轉檔: {os.path.basename(ppt_path)}..."})
+
+        import pythoncom
+        import win32com.client
+
+        pythoncom.CoInitialize()
+        ppt = None
+        pres = None
+        try:
+            ppt = win32com.client.DispatchEx("PowerPoint.Application")
+            # 32 = ppSaveAsPDF
+            pres = ppt.Presentations.Open(abs_ppt_path, ReadOnly=True, Untitled=False, WithWindow=False)
+            pres.SaveAs(abs_output_pdf, 32)
+        finally:
+            if pres:
+                try:
+                    pres.Close()
+                except Exception:
+                    pass
+            if ppt:
+                try:
+                    ppt.Quit()
+                except Exception:
+                    pass
+            del pres
+            del ppt
+            pythoncom.CoUninitialize()
+
+        return abs_output_pdf

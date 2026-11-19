@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
 )
 
 from pdf_tools import PDFMasterTools
-from converter import ExcelConverter
 
 class WorkerSignals(QObject):
     progress = Signal(dict)
@@ -35,26 +34,44 @@ class GeneralWorker(QThread):
             results = []
             tt = self.task_type
 
-            if tt == "excel_to_pdf":
+            # 1. Office 轉 PDF (Excel / Word / PPT)
+            if tt == "office_to_pdf":
                 file_paths = self.params["files"]
                 for f_idx, fp in enumerate(file_paths, start=1):
-                    self.signals.progress.emit({
-                        "type": "info",
-                        "message": f"正在處理 Excel [{f_idx}/{len(file_paths)}]: {os.path.basename(fp)}"
-                    })
-                    target_dir = self.params.get("output_dir") or os.path.dirname(os.path.abspath(fp))
-                    pdfs = PDFMasterTools.excel_to_pdf(
-                        excel_path=fp,
-                        output_dir=target_dir,
-                        orientation=self.params.get("orientation", "auto"),
-                        fit_to_page_wide=self.params.get("fit_to_page_wide", True),
-                        no_wrap=self.params.get("no_wrap", True),
-                        font_scale=self.params.get("font_scale", 1.0),
-                        show_gridlines=self.params.get("show_gridlines", True),
-                        progress_cb=on_progress
-                    )
-                    results.extend(pdfs)
+                    ext = Path(fp).suffix.lower()
+                    out_dir = self.params.get("output_dir") or os.path.dirname(os.path.abspath(fp))
 
+                    if ext in [".xlsx", ".xls", ".xlsm"]:
+                        self.signals.progress.emit({"type": "info", "message": f"正在處理 Excel [{f_idx}/{len(file_paths)}]: {os.path.basename(fp)}"})
+                        pdfs = PDFMasterTools.excel_to_pdf(
+                            excel_path=fp,
+                            output_dir=out_dir,
+                            orientation=self.params.get("orientation", "auto"),
+                            fit_to_page_wide=self.params.get("fit_to_page_wide", True),
+                            no_wrap=self.params.get("no_wrap", True),
+                            font_scale=self.params.get("font_scale", 1.0),
+                            show_gridlines=self.params.get("show_gridlines", True),
+                            progress_cb=on_progress
+                        )
+                        results.extend(pdfs)
+                    elif ext in [".docx", ".doc"]:
+                        self.signals.progress.emit({"type": "info", "message": f"正在轉換 Word [{f_idx}/{len(file_paths)}]: {os.path.basename(fp)}"})
+                        pdf = PDFMasterTools.word_to_pdf(fp, progress_cb=on_progress)
+                        results.append(pdf)
+                    elif ext in [".pptx", ".ppt"]:
+                        self.signals.progress.emit({"type": "info", "message": f"正在轉換 PowerPoint [{f_idx}/{len(file_paths)}]: {os.path.basename(fp)}"})
+                        pdf = PDFMasterTools.ppt_to_pdf(fp, progress_cb=on_progress)
+                        results.append(pdf)
+
+            # 2. 圖片轉 PDF (JPG/PNG to PDF)
+            elif tt == "images_to_pdf":
+                files = self.params["files"]
+                out_file = self.params["output_file"]
+                self.signals.progress.emit({"type": "info", "message": f"正在將 {len(files)} 張圖片合併為 PDF..."})
+                res_pdf = PDFMasterTools.images_to_pdf(files, out_file, progress_cb=on_progress)
+                results.append(res_pdf)
+
+            # 3. PDF 合併
             elif tt == "merge_pdf":
                 files = self.params["files"]
                 out_file = self.params["output_file"]
@@ -62,6 +79,7 @@ class GeneralWorker(QThread):
                 merged = PDFMasterTools.merge_pdfs(files, out_file, progress_cb=on_progress)
                 results.append(merged)
 
+            # 4. PDF 分割
             elif tt == "split_pdf":
                 files = self.params["files"]
                 mode = self.params.get("mode", "all_pages")
@@ -72,6 +90,7 @@ class GeneralWorker(QThread):
                     sp_files = PDFMasterTools.split_pdf(fp, out_dir, mode=mode, page_range=page_range, progress_cb=on_progress)
                     results.extend(sp_files)
 
+            # 5. PDF 轉 Word
             elif tt == "pdf_to_word":
                 files = self.params["files"]
                 out_dir = self.params.get("output_dir")
@@ -80,6 +99,7 @@ class GeneralWorker(QThread):
                     doc = PDFMasterTools.pdf_to_word(fp, target_docx, progress_cb=on_progress)
                     results.append(doc)
 
+            # 6. PDF 轉 圖片
             elif tt == "pdf_to_images":
                 files = self.params["files"]
                 dpi = self.params.get("dpi", 200)
@@ -89,6 +109,36 @@ class GeneralWorker(QThread):
                     imgs = PDFMasterTools.pdf_to_images(fp, target_dir, img_format=fmt, dpi=dpi, progress_cb=on_progress)
                     results.extend(imgs)
 
+            # 7. 旋轉 PDF
+            elif tt == "rotate_pdf":
+                files = self.params["files"]
+                angle = self.params.get("angle", 90)
+                out_dir = self.params.get("output_dir")
+                for fp in files:
+                    target = os.path.join(out_dir, f"{Path(fp).stem}_rotated.pdf") if out_dir else os.path.join(os.path.dirname(fp), f"{Path(fp).stem}_rotated.pdf")
+                    r_pdf = PDFMasterTools.rotate_pdf(fp, target, angle=angle, progress_cb=on_progress)
+                    results.append(r_pdf)
+
+            # 8. 加入頁碼
+            elif tt == "page_numbers":
+                files = self.params["files"]
+                style = self.params.get("style", "number_total")
+                out_dir = self.params.get("output_dir")
+                for fp in files:
+                    target = os.path.join(out_dir, f"{Path(fp).stem}_numbered.pdf") if out_dir else os.path.join(os.path.dirname(fp), f"{Path(fp).stem}_numbered.pdf")
+                    num_pdf = PDFMasterTools.add_page_numbers(fp, target, style=style, progress_cb=on_progress)
+                    results.append(num_pdf)
+
+            # 9. PDF 壓縮
+            elif tt == "compress_pdf":
+                files = self.params["files"]
+                out_dir = self.params.get("output_dir")
+                for fp in files:
+                    target = os.path.join(out_dir, f"{Path(fp).stem}_compressed.pdf") if out_dir else os.path.join(os.path.dirname(fp), f"{Path(fp).stem}_compressed.pdf")
+                    comp_pdf = PDFMasterTools.compress_pdf(fp, target, progress_cb=on_progress)
+                    results.append(comp_pdf)
+
+            # 10. 浮水印
             elif tt == "watermark":
                 files = self.params["files"]
                 wm_text = self.params.get("text", "CONFIDENTIAL")
@@ -100,6 +150,7 @@ class GeneralWorker(QThread):
                     w_file = PDFMasterTools.add_watermark(fp, target, text=wm_text, opacity=opacity, rotation=rotation, progress_cb=on_progress)
                     results.append(w_file)
 
+            # 11. 加密保護
             elif tt == "protect":
                 files = self.params["files"]
                 pwd = self.params.get("password", "")
@@ -109,6 +160,7 @@ class GeneralWorker(QThread):
                     p_file = PDFMasterTools.protect_pdf(fp, target, password=pwd, progress_cb=on_progress)
                     results.append(p_file)
 
+            # 12. 解除密碼
             elif tt == "unlock":
                 files = self.params["files"]
                 pwd = self.params.get("password", "")
@@ -198,7 +250,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("PDF 全能大師 (PDF Master Toolbox) - 本機離線安全版")
-        self.resize(880, 820)
+        self.resize(920, 840)
         self.worker: Optional[GeneralWorker] = None
 
         self.setup_ui()
@@ -217,7 +269,7 @@ class MainWindow(QMainWindow):
         title_box.setSpacing(2)
         lbl_app = QLabel("PDF 全能大師 (PDF Master Toolbox)", self)
         lbl_app.setObjectName("appTitle")
-        lbl_desc = QLabel("本機離線安全版・包含 iLovePDF 常用核心功能・100% 保密零上傳", self)
+        lbl_desc = QLabel("本機離線安全版・整合 iLovePDF 最強高頻工具・100% 機密零上傳", self)
         lbl_desc.setObjectName("appSubtitle")
         title_box.addWidget(lbl_app)
         title_box.addWidget(lbl_desc)
@@ -229,24 +281,28 @@ class MainWindow(QMainWindow):
         header.addWidget(btn_about)
         root_layout.addLayout(header)
 
-        # 核心分頁導航
+        # 核心分頁導航 (Tabs)
         self.tabs = QTabWidget(self)
         self.tabs.setObjectName("mainTabs")
 
-        # 建立 6 大功能頁面
-        self.tab_excel = self.create_excel_tab()
+        # 建立功能頁面
+        self.tab_office = self.create_office_tab()
+        self.tab_img2pdf = self.create_img2pdf_tab()
         self.tab_merge = self.create_merge_tab()
         self.tab_split = self.create_split_tab()
         self.tab_word = self.create_word_tab()
         self.tab_images = self.create_images_tab()
+        self.tab_optimize = self.create_optimize_tab()
         self.tab_security = self.create_security_tab()
 
-        self.tabs.addTab(self.tab_excel, "📊 Excel 轉 PDF")
+        self.tabs.addTab(self.tab_office, "📊 Office 轉 PDF")
+        self.tabs.addTab(self.tab_img2pdf, "📷 圖片轉 PDF")
         self.tabs.addTab(self.tab_merge, "🔗 PDF 合併")
         self.tabs.addTab(self.tab_split, "✂️ PDF 分割 / 提取")
         self.tabs.addTab(self.tab_word, "📝 PDF 轉 Word")
         self.tabs.addTab(self.tab_images, "🖼️ PDF 轉 圖片")
-        self.tabs.addTab(self.tab_security, "🔒 浮水印與加密")
+        self.tabs.addTab(self.tab_optimize, "⚡ 旋轉 / 頁碼 / 壓縮")
+        self.tabs.addTab(self.tab_security, "🔒 浮水印 & 安全加密")
 
         root_layout.addWidget(self.tabs)
 
@@ -263,49 +319,48 @@ class MainWindow(QMainWindow):
         self.log_view = QPlainTextEdit(self)
         self.log_view.setReadOnly(True)
         self.log_view.setObjectName("logView")
-        self.log_view.setFixedHeight(120)
+        self.log_view.setFixedHeight(115)
         self.log_view.setPlaceholderText("所有工具之轉換紀錄與即時進度將顯示於此...")
         root_layout.addWidget(self.log_view)
 
-    # ------------------ Tab 1: Excel 轉 PDF ------------------
-    def create_excel_tab(self) -> QWidget:
+    # ------------------ Tab 1: Office 轉 PDF (Excel / Word / PPT) ------------------
+    def create_office_tab(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setSpacing(8)
 
-        self.dz_excel = DropZone([".xlsx", ".xls", ".xlsm"], "將 Excel 試算表拖曳至此處")
-        self.dz_excel.files_dropped.connect(lambda fs: self.add_files_to_list(fs, self.list_excel))
-        lay.addWidget(self.dz_excel)
+        self.dz_office = DropZone([".xlsx", ".xls", ".xlsm", ".docx", ".doc", ".pptx", ".ppt"], "拖曳 Excel / Word / PowerPoint 檔案至此處")
+        self.dz_office.files_dropped.connect(lambda fs: self.add_files_to_list(fs, self.list_office))
+        lay.addWidget(self.dz_office)
 
         btn_row = QHBoxLayout()
-        b_add = QPushButton("📁 選擇 Excel 檔案...", w)
-        b_add.clicked.connect(lambda: self.browse_files(["*.xlsx *.xls *.xlsm"], self.list_excel))
+        b_add = QPushButton("📁 選擇 Office 檔案...", w)
+        b_add.clicked.connect(lambda: self.browse_files(["*.xlsx *.xls *.xlsm *.docx *.doc *.pptx *.ppt"], self.list_office))
         b_clear = QPushButton("🗑️ 清空清單", w)
-        b_clear.clicked.connect(lambda: self.list_excel.clear())
+        b_clear.clicked.connect(lambda: self.list_office.clear())
         btn_row.addWidget(b_add)
         btn_row.addWidget(b_clear)
         btn_row.addStretch()
         lay.addLayout(btn_row)
 
-        self.list_excel = QListWidget(w)
-        self.list_excel.setFixedHeight(75)
-        lay.addWidget(self.list_excel)
+        self.list_office = QListWidget(w)
+        self.list_office.setFixedHeight(75)
+        lay.addWidget(self.list_office)
 
-        # 設定選項
         opt_frame = QFrame(w)
         opt_frame.setObjectName("subFrame")
         opt_lay = QHBoxLayout(opt_frame)
 
         self.cb_excel_orient = QComboBox(opt_frame)
-        self.cb_excel_orient.addItem("紙張：自動判斷 (寬表格橫向)", "auto")
-        self.cb_excel_orient.addItem("紙張：強制橫向", "landscape")
-        self.cb_excel_orient.addItem("紙張：強制直向", "portrait")
+        self.cb_excel_orient.addItem("Excel 紙張：自動 (寬表格橫向)", "auto")
+        self.cb_excel_orient.addItem("Excel 紙張：強制橫向", "landscape")
+        self.cb_excel_orient.addItem("Excel 紙張：強制直向", "portrait")
 
         self.cb_excel_scale = QComboBox(opt_frame)
-        self.cb_excel_scale.addItem("字體：標準最適 (100%)", 1.0)
-        self.cb_excel_scale.addItem("字體：較大 (120%)", 1.2)
-        self.cb_excel_scale.addItem("字體：特大 (140%)", 1.4)
-        self.cb_excel_scale.addItem("字體：緊湊 (85%)", 0.85)
+        self.cb_excel_scale.addItem("Excel 字體：標準最適 (100%)", 1.0)
+        self.cb_excel_scale.addItem("Excel 字體：較大 (120%)", 1.2)
+        self.cb_excel_scale.addItem("Excel 字體：特大 (140%)", 1.4)
+        self.cb_excel_scale.addItem("Excel 字體：緊湊 (85%)", 0.85)
 
         self.chk_excel_wide = QCheckBox("符合 1 頁寬", opt_frame)
         self.chk_excel_wide.setChecked(True)
@@ -318,13 +373,53 @@ class MainWindow(QMainWindow):
         opt_lay.addWidget(self.chk_excel_grid)
         lay.addWidget(opt_frame)
 
-        btn_run = QPushButton("🚀 開始將 Excel 各工作表獨立轉為 PDF", w)
+        btn_run = QPushButton("🚀 開始將 Office 檔案轉為 PDF (零跑版)", w)
         btn_run.setObjectName("actionBtn")
-        btn_run.clicked.connect(self.run_excel_convert)
+        btn_run.clicked.connect(self.run_office_convert)
         lay.addWidget(btn_run)
         return w
 
-    # ------------------ Tab 2: PDF 合併 ------------------
+    # ------------------ Tab 2: 圖片轉 PDF (JPG/PNG to PDF) ------------------
+    def create_img2pdf_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setSpacing(8)
+
+        self.dz_img2pdf = DropZone([".jpg", ".jpeg", ".png", ".bmp", ".webp"], "將手機拍照或掃描的多張圖片拖曳至此處")
+        self.dz_img2pdf.files_dropped.connect(lambda fs: self.add_files_to_list(fs, self.list_img2pdf))
+        lay.addWidget(self.dz_img2pdf)
+
+        btn_row = QHBoxLayout()
+        b_add = QPushButton("📁 選擇圖片...", w)
+        b_add.clicked.connect(lambda: self.browse_files(["*.jpg *.jpeg *.png *.bmp *.webp"], self.list_img2pdf))
+        b_up = QPushButton("⬆️ 上移", w)
+        b_up.clicked.connect(lambda: self.move_list_item(self.list_img2pdf, -1))
+        b_down = QPushButton("⬇️ 下移", w)
+        b_down.clicked.connect(lambda: self.move_list_item(self.list_img2pdf, 1))
+        b_clear = QPushButton("🗑️ 清空", w)
+        b_clear.clicked.connect(lambda: self.list_img2pdf.clear())
+        btn_row.addWidget(b_add)
+        btn_row.addWidget(b_up)
+        btn_row.addWidget(b_down)
+        btn_row.addWidget(b_clear)
+        btn_row.addStretch()
+        lay.addLayout(btn_row)
+
+        self.list_img2pdf = QListWidget(w)
+        self.list_img2pdf.setFixedHeight(85)
+        lay.addWidget(self.list_img2pdf)
+
+        lbl_tip = QLabel("💡 提示：圖片將依清單順序逐頁拼接，您可透過上移/下移自由調整頁碼順序！", w)
+        lbl_tip.setStyleSheet("color: #0369a1; font-size: 11px;")
+        lay.addWidget(lbl_tip)
+
+        btn_run = QPushButton("📷 將圖片按順序合併為一份 PDF 文件", w)
+        btn_run.setObjectName("actionBtn")
+        btn_run.clicked.connect(self.run_img2pdf)
+        lay.addWidget(btn_run)
+        return w
+
+    # ------------------ Tab 3: PDF 合併 ------------------
     def create_merge_tab(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -351,7 +446,7 @@ class MainWindow(QMainWindow):
         lay.addLayout(btn_row)
 
         self.list_merge = QListWidget(w)
-        self.list_merge.setFixedHeight(90)
+        self.list_merge.setFixedHeight(85)
         lay.addWidget(self.list_merge)
 
         btn_run = QPushButton("🔗 將清單中的 PDF 合併為單一檔案", w)
@@ -360,7 +455,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(btn_run)
         return w
 
-    # ------------------ Tab 3: PDF 分割 ------------------
+    # ------------------ Tab 4: PDF 分割 ------------------
     def create_split_tab(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -407,7 +502,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(btn_run)
         return w
 
-    # ------------------ Tab 4: PDF 轉 Word ------------------
+    # ------------------ Tab 5: PDF 轉 Word ------------------
     def create_word_tab(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -428,10 +523,10 @@ class MainWindow(QMainWindow):
         lay.addLayout(btn_row)
 
         self.list_word = QListWidget(w)
-        self.list_word.setFixedHeight(90)
+        self.list_word.setFixedHeight(85)
         lay.addWidget(self.list_word)
 
-        lbl_tip = QLabel("💡 提示：本機離線神經網路版面還原技術，保留表格邊框、字型樣式與圖片，不經由任何外部雲端！", w)
+        lbl_tip = QLabel("💡 提示：本機離線版面還原技術，保留表格邊框、段落結構、字型樣式與圖片，不經外部伺服器！", w)
         lbl_tip.setStyleSheet("color: #0369a1; font-size: 11px;")
         lay.addWidget(lbl_tip)
 
@@ -441,7 +536,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(btn_run)
         return w
 
-    # ------------------ Tab 5: PDF 轉 圖片 ------------------
+    # ------------------ Tab 6: PDF 轉 圖片 ------------------
     def create_images_tab(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -494,7 +589,77 @@ class MainWindow(QMainWindow):
         lay.addWidget(btn_run)
         return w
 
-    # ------------------ Tab 6: 浮水印與加密 ------------------
+    # ------------------ Tab 7: 排版與壓縮 (旋轉 / 頁碼 / 壓縮) ------------------
+    def create_optimize_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setSpacing(8)
+
+        self.dz_opt = DropZone([".pdf"], "拖曳 PDF 檔案以進行旋轉、加入頁碼或瘦身壓縮")
+        self.dz_opt.files_dropped.connect(lambda fs: self.add_files_to_list(fs, self.list_opt))
+        lay.addWidget(self.dz_opt)
+
+        btn_row = QHBoxLayout()
+        b_add = QPushButton("📁 選擇 PDF 檔案...", w)
+        b_add.clicked.connect(lambda: self.browse_files(["*.pdf"], self.list_opt))
+        b_clear = QPushButton("🗑️ 清空", w)
+        b_clear.clicked.connect(lambda: self.list_opt.clear())
+        btn_row.addWidget(b_add)
+        btn_row.addWidget(b_clear)
+        btn_row.addStretch()
+        lay.addLayout(btn_row)
+
+        self.list_opt = QListWidget(w)
+        self.list_opt.setFixedHeight(75)
+        lay.addWidget(self.list_opt)
+
+        # 旋轉卡片
+        rot_box = QFrame(w)
+        rot_box.setObjectName("subFrame")
+        rot_lay = QHBoxLayout(rot_box)
+        lbl_rot = QLabel("旋轉方向：", rot_box)
+        self.cb_rot_angle = QComboBox(rot_box)
+        self.cb_rot_angle.addItem("向右順時針旋轉 90°", 90)
+        self.cb_rot_angle.addItem("向左逆時針旋轉 90°", 270)
+        self.cb_rot_angle.addItem("顛倒旋轉 180°", 180)
+        btn_run_rot = QPushButton("🔄 旋轉頁面", rot_box)
+        btn_run_rot.clicked.connect(self.run_rotate)
+        rot_lay.addWidget(lbl_rot)
+        rot_lay.addWidget(self.cb_rot_angle)
+        rot_lay.addWidget(btn_run_rot)
+        lay.addWidget(rot_box)
+
+        # 頁碼卡片
+        num_box = QFrame(w)
+        num_box.setObjectName("subFrame")
+        num_lay = QHBoxLayout(num_box)
+        lbl_num = QLabel("頁碼樣式：", num_box)
+        self.cb_num_style = QComboBox(num_box)
+        self.cb_num_style.addItem("底部置中：1 / 10", "number_total")
+        self.cb_num_style.addItem("底部置中：第 1 頁", "simple")
+        btn_run_num = QPushButton("🔢 加入頁碼", num_box)
+        btn_run_num.clicked.connect(self.run_add_page_numbers)
+        num_lay.addWidget(lbl_num)
+        num_lay.addWidget(self.cb_num_style)
+        num_lay.addWidget(btn_run_num)
+        lay.addWidget(num_box)
+
+        # 壓縮卡片
+        comp_box = QFrame(w)
+        comp_box.setObjectName("subFrame")
+        comp_lay = QHBoxLayout(comp_box)
+        lbl_comp = QLabel("文件壓縮：清理無效物件流與高解析度圖層", comp_box)
+        lbl_comp.setStyleSheet("color: #475569;")
+        btn_run_comp = QPushButton("🗜️ 深度壓縮 PDF", comp_box)
+        btn_run_comp.clicked.connect(self.run_compress)
+        comp_lay.addWidget(lbl_comp)
+        comp_lay.addStretch()
+        comp_lay.addWidget(btn_run_comp)
+        lay.addWidget(comp_box)
+
+        return w
+
+    # ------------------ Tab 8: 浮水印與加密 ------------------
     def create_security_tab(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -515,10 +680,9 @@ class MainWindow(QMainWindow):
         lay.addLayout(btn_row)
 
         self.list_sec = QListWidget(w)
-        self.list_sec.setFixedHeight(65)
+        self.list_sec.setFixedHeight(75)
         lay.addWidget(self.list_sec)
 
-        # 浮水印設定卡片
         wm_box = QFrame(w)
         wm_box.setObjectName("subFrame")
         wm_lay = QHBoxLayout(wm_box)
@@ -532,7 +696,6 @@ class MainWindow(QMainWindow):
         wm_lay.addWidget(btn_add_wm)
         lay.addWidget(wm_box)
 
-        # 密碼加密卡片
         pwd_box = QFrame(w)
         pwd_box.setObjectName("subFrame")
         pwd_lay = QHBoxLayout(pwd_box)
@@ -556,7 +719,6 @@ class MainWindow(QMainWindow):
     # ------------------ 工具輔助函數 ------------------
     def add_files_to_list(self, files: List[str], target_list: QListWidget):
         for f in files:
-            # 避免重複加入
             existing = [target_list.item(i).text() for i in range(target_list.count())]
             if f not in existing:
                 target_list.addItem(f)
@@ -628,10 +790,10 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, "錯誤", f"處理過程中發生錯誤：\n{err_msg}")
 
     # ------------------ 任務觸發 Action ------------------
-    def run_excel_convert(self):
-        files = self.get_list_items(self.list_excel)
+    def run_office_convert(self):
+        files = self.get_list_items(self.list_office)
         if not files:
-            QMessageBox.warning(self, "提示", "請先拖入或選擇至少一個 Excel 檔案！")
+            QMessageBox.warning(self, "提示", "請先拖入或選擇至少一個 Office 檔案 (Excel/Word/PPT)！")
             return
         params = {
             "files": files,
@@ -641,7 +803,16 @@ class MainWindow(QMainWindow):
             "font_scale": float(self.cb_excel_scale.currentData()),
             "show_gridlines": self.chk_excel_grid.isChecked()
         }
-        self.start_worker("excel_to_pdf", params)
+        self.start_worker("office_to_pdf", params)
+
+    def run_img2pdf(self):
+        files = self.get_list_items(self.list_img2pdf)
+        if not files:
+            QMessageBox.warning(self, "提示", "請先拖入至少一張欲合併的圖片！")
+            return
+        save_file, _ = QFileDialog.getSaveFileName(self, "儲存圖片合併之 PDF", "images_combined.pdf", "PDF 文件 (*.pdf)")
+        if save_file:
+            self.start_worker("images_to_pdf", {"files": files, "output_file": save_file})
 
     def run_merge(self):
         files = self.get_list_items(self.list_merge)
@@ -683,6 +854,29 @@ class MainWindow(QMainWindow):
         }
         self.start_worker("pdf_to_images", params)
 
+    def run_rotate(self):
+        files = self.get_list_items(self.list_opt)
+        if not files:
+            QMessageBox.warning(self, "提示", "請先拖入欲旋轉的 PDF 檔案！")
+            return
+        angle = int(self.cb_rot_angle.currentData())
+        self.start_worker("rotate_pdf", {"files": files, "angle": angle})
+
+    def run_add_page_numbers(self):
+        files = self.get_list_items(self.list_opt)
+        if not files:
+            QMessageBox.warning(self, "提示", "請先拖入欲加入頁碼的 PDF 檔案！")
+            return
+        style = self.cb_num_style.currentData()
+        self.start_worker("page_numbers", {"files": files, "style": style})
+
+    def run_compress(self):
+        files = self.get_list_items(self.list_opt)
+        if not files:
+            QMessageBox.warning(self, "提示", "請先拖入欲壓縮瘦身的 PDF 檔案！")
+            return
+        self.start_worker("compress_pdf", {"files": files})
+
     def run_watermark(self):
         files = self.get_list_items(self.list_sec)
         if not files:
@@ -721,18 +915,20 @@ class MainWindow(QMainWindow):
             self,
             "關於 PDF 全能大師",
             "<h3>PDF 全能大師 (PDF Master Toolbox)</h3>"
-            "<p><b>版本:</b> v2.0 全功能旗艦版 (本機離線安全版)</p>"
-            "<p><b>特色:</b>"
+            "<p><b>版本:</b> v3.0 旗艦旗艦版 (本機離線安全版)</p>"
+            "<p><b>全能工具箱特色:</b>"
             "<ul>"
-            "<li>📊 Excel 轉 PDF：支援雙引擎、格線保護、大字防折行。</li>"
-            "<li>🔗 PDF 合併：自由排序、高速合併。</li>"
-            "<li>✂️ PDF 分割：支援每頁拆分與指定範圍提取。</li>"
-            "<li>📝 PDF 轉 Word：版面、表格神經網路高保真還原。</li>"
-            "<li>🖼️ PDF 轉圖片：200/300 DPI 超高清晰度輸出。</li>"
-            "<li>🔒 安全與浮水印：半透明旋轉文字浮水印、AES-128 加解密。</li>"
+            "<li>📊 Office 轉 PDF：支援 Excel (多工作表獨立大字滿版)、Word、PPT 原生零跑版轉換。</li>"
+            "<li>📷 圖片轉 PDF：多張照片手機掃描檔一鍵拼接成單一 PDF。</li>"
+            "<li>🔗 PDF 合併：自由排序、極速拼接。</li>"
+            "<li>✂️ PDF 分割：每頁拆分或指定頁碼提取。</li>"
+            "<li>📝 PDF 轉 Word：神經網絡排版還原。</li>"
+            "<li>🖼️ PDF 轉圖片：200/300 DPI 超高清晰度。</li>"
+            "<li>⚡ 旋轉/頁碼/壓縮：任意角度旋轉、置中頁碼、深度瘦身壓縮。</li>"
+            "<li>🔒 安全與浮水印：半透明浮水印、AES-128 加解密。</li>"
             "<li>🛡️ 數位簽章：含 Microsoft Authenticode 與 DigiCert 時間戳。</li>"
             "</ul></p>"
-            "<p>100% 本機離線處理，杜絕機密財務與個人資料外洩風險！</p>"
+            "<p>100% 本機離線處理，機密財務與個人資料安全無虞！</p>"
         )
 
     def apply_styles(self):
@@ -761,12 +957,13 @@ class MainWindow(QMainWindow):
             QTabBar::tab {
                 background: #f1f5f9;
                 border: 1px solid #cbd5e1;
-                padding: 8px 16px;
-                margin-right: 4px;
+                padding: 7px 13px;
+                margin-right: 3px;
                 border-top-left-radius: 6px;
                 border-top-right-radius: 6px;
                 font-weight: 600;
                 color: #475569;
+                font-size: 12px;
             }
             QTabBar::tab:selected {
                 background: #ffffff;

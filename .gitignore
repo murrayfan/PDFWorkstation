@@ -19,10 +19,15 @@ ENV/
 
 # Temporary Test Files & Outputs
 *.png
+*.jpg
+*.jpeg
+*.docx
 *.pdf
+*.zip
 test_output_pdf/
 test_improved_output/
 wide_test_output/
+toolbox_test_results/
 sample_test.xlsx
 wide_test.xlsx
 test_layout.py
@@ -31,6 +36,8 @@ test_comfort.py
 test_render_fix.py
 test_run.py
 test_wide_table.py
+test_all_pdf_tools.py
+test_new_features.py
 
 # PyInstaller spec cache
 *.spec
