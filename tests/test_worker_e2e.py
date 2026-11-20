@@ -29,7 +29,13 @@ def run_worker(tool, files, options=None, target=None):
 def inputs(tmp_path, pdf5, png, sample_xlsx):
     html = tmp_path / "page.html"
     html.write_text("<html><body><h1>Hello 網頁</h1></body></html>", encoding="utf-8")
-    return {".pdf": pdf5, ".png": png, ".xlsx": sample_xlsx, ".html": str(html), "dir": tmp_path}
+    import ezdxf
+    dxf = tmp_path / "plan.dxf"
+    cad = ezdxf.new()
+    cad.modelspace().add_line((0, 0), (100, 50))
+    cad.saveas(dxf)
+    return {".pdf": pdf5, ".png": png, ".xlsx": sample_xlsx, ".html": str(html), ".dxf": str(dxf),
+            "dir": tmp_path}
 
 
 # 必填文字選項的測試值

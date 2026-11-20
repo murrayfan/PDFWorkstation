@@ -53,7 +53,7 @@ def test_every_page_has_help_button_and_names(qapp, monkeypatch):
         assert pal.color(QPalette.Window).lightness() > 240 and pal.color(QPalette.WindowText).lightness() < 60
         about = AboutDialog(w)
         texts = " ".join(lbl.text() for lbl in about.findChildren(QLabel))
-        assert APP_NAME in texts and "25 種" in texts
+        assert APP_NAME in texts and f"{len(TOOLS)} 種" in texts
     finally:
         w.close()
         w.deleteLater()

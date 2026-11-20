@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 from . import compare as C
+from . import dxf2pdf as D
 from . import html2pdf as H
 from .jobs import Job, unique_path
 from .pdf_tools import PDFMasterTools as T, parse_page_range
@@ -107,6 +108,14 @@ def _html(job: Job, src):
         margin=job.opt("margin", "normal"), background=job.opt("background", True),
         single_page=job.opt("single_page", False), screen_media=job.opt("screen_media", False),
         wait_ms=job.opt("wait", 1000), progress_cb=job.progress)
+
+
+def _dxf(job: Job, src):
+    return D.dxf_to_pdf(
+        src, job.output_file(src, "", ".pdf"), layouts=job.opt("layouts", "auto"),
+        page_size=job.opt("page_size", "auto"), orientation=job.opt("orientation", "auto"),
+        color=job.opt("color", "color"), background=job.opt("background", "white"),
+        lineweights=job.opt("lineweights", True), progress_cb=job.progress)
 
 
 def _split(job: Job, src):
@@ -235,6 +244,21 @@ TOOLS: List[Tool] = [
              Check("gridlines", "保留格線"),
              Check("include_hidden", "包含隱藏的工作表", default=False),
          ], tip=".xls 舊格式需要安裝 Microsoft Excel；「符合 1 頁寬」只在使用 Microsoft Excel 引擎時生效。"),
+    Tool("dxf2pdf", "CAD 轉 PDF", "📐", "to_pdf", "把 DXF 工程圖轉成向量 PDF，線條可無限放大，保留圖層、顏色與中文。",
+         [".dxf", ".dwg"], "轉換為 PDF", _dxf, options=[
+             Choice("layouts", "輸出範圍", [("自動（有配置頁就用配置頁，否則用模型空間）", "auto"),
+                                         ("只輸出模型空間", "model"), ("所有配置頁", "paper"),
+                                         ("模型空間 + 所有配置頁", "all")]),
+             Choice("page_size", "紙張", [("自動（配置頁依 CAD 設定，模型空間用 A3）", "auto"),
+                                        ("依圖面比例（不留多餘空白）", "fit"), ("A4", "A4"), ("A3", "A3"),
+                                        ("A2", "A2"), ("A1", "A1"), ("A0", "A0")]),
+             Choice("orientation", "方向", [("自動（依圖面寬高）", "auto"), ("橫向", "landscape"),
+                                          ("直向", "portrait")], enabled_when=("page_size", "!fit")),
+             Choice("color", "顏色", [("彩色（與 CAD 相同）", "color"), ("黑白（所有線條印成黑色）", "black"),
+                                    ("灰階", "gray")]),
+             Choice("background", "背景", [("白色（適合列印）", "white"), ("黑色（與 CAD 畫面相同）", "black")]),
+             Check("lineweights", "套用 CAD 線寬（取消則全部使用細線）"),
+         ], tip="DWG 檔需安裝免費的 ODA File Converter，或在 CAD 中「另存為 DXF」；多個配置頁會合併成一份 PDF，每頁一個配置。"),
 
     # ---- 從 PDF 轉出
     Tool("pdf2img", "PDF 轉圖片", "🏞️", "from_pdf", "每一頁輸出為一張 JPG 或 PNG 圖片。",
