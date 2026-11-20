@@ -94,6 +94,9 @@ class ExcelConverter:
             else:
                 chosen_engine = "builtin"
 
+        elif chosen_engine == "com" and not ExcelConverter.is_excel_installed():
+            raise ValueError("這台電腦沒有安裝 Microsoft Excel，請把「轉換引擎」改為「自動偵測」或「內建引擎」。")
+
         if chosen_engine == "com":
             try:
                 return ExcelConverter._convert_with_com(

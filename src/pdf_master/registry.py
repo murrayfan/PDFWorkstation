@@ -96,7 +96,8 @@ def _compare(job: Job, files):
 
 def _html(job: Job, src):
     if H.is_url(src):
-        out_dir = job.opt("url_dir") or os.path.expanduser("~")
+        # 網址沒有「原始資料夾」：未指定輸出資料夾時存到「下載」
+        out_dir = job.out_dir or job.opt("url_dir") or os.path.expanduser("~")
         os.makedirs(out_dir, exist_ok=True)
         out = unique_path(os.path.join(out_dir, H.url_to_filename(src)))
     else:
@@ -138,7 +139,8 @@ def _excel(job: Job, src):
     return T.excel_to_pdf(
         src, output_dir=job._dir_for(src),
         orientation=job.opt("orientation"), fit_to_page_wide=job.opt("fit_wide"),
-        no_wrap=True, font_scale=job.opt("font_scale"), show_gridlines=job.opt("gridlines"),
+        no_wrap=job.opt("no_wrap", True), font_scale=job.opt("font_scale"), show_gridlines=job.opt("gridlines"),
+        engine=job.opt("engine", "auto"), include_hidden=job.opt("include_hidden", False),
         progress_cb=job.progress,
     )
 
@@ -225,9 +227,14 @@ TOOLS: List[Tool] = [
                                             ("直向", "portrait")]),
              Choice("font_scale", "字體大小", [("標準 100%", 1.0), ("較大 120%", 1.2), ("特大 140%", 1.4),
                                            ("緊湊 85%", 0.85)]),
-             Check("fit_wide", "符合 1 頁寬"),
+             Choice("engine", "轉換引擎", [("自動偵測（有 Excel 就用 Excel，否則用內建引擎）", "auto"),
+                                         ("Microsoft Excel（版面與 Excel 列印完全一致）", "com"),
+                                         ("內建引擎（不需安裝 Office）", "builtin")]),
+             Check("fit_wide", "符合 1 頁寬（所有欄位縮放到一頁寬，不會被切到下一頁）"),
+             Check("no_wrap", "防折行（儲存格文字不自動換行）"),
              Check("gridlines", "保留格線"),
-         ], tip=".xls 舊格式需要安裝 Microsoft Excel。"),
+             Check("include_hidden", "包含隱藏的工作表", default=False),
+         ], tip=".xls 舊格式需要安裝 Microsoft Excel；「符合 1 頁寬」只在使用 Microsoft Excel 引擎時生效。"),
 
     # ---- 從 PDF 轉出
     Tool("pdf2img", "PDF 轉圖片", "🏞️", "from_pdf", "每一頁輸出為一張 JPG 或 PNG 圖片。",

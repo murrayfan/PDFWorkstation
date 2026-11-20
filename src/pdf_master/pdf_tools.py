@@ -147,11 +147,15 @@ class PDFMasterTools:
         no_wrap: bool = True,
         font_scale: float = 1.0,
         show_gridlines: bool = True,
-        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None
+        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
+        engine: str = "auto",
+        include_hidden: bool = False,
     ) -> List[str]:
         return ExcelConverter.convert_file(
             excel_path=excel_path,
             output_dir=output_dir,
+            engine=engine,
+            include_hidden=include_hidden,
             orientation=orientation,
             fit_to_page_wide=fit_to_page_wide,
             no_wrap=no_wrap,

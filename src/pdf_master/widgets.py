@@ -189,3 +189,78 @@ def make_card(parent=None, title: Optional[str] = None, horizontal: bool = True)
     inner.setSpacing(10)
     outer.addLayout(inner)
     return frame, inner
+
+
+def app_settings():
+    """使用者設定 (Windows 登錄 HKCU/Software/PDFWorkstation)；測試時以環境變數改用暫存 ini 檔"""
+    from PySide6.QtCore import QSettings
+    from . import APP_ID
+    ini = os.environ.get("PDFMASTER_SETTINGS_INI")
+    return QSettings(ini, QSettings.IniFormat) if ini else QSettings(APP_ID, APP_ID)
+
+
+class OutputDirSelector(QFrame):
+    """所有工具共用的輸出位置：與原始檔相同資料夾，或指定資料夾 (記住最近 5 個)"""
+    changed = Signal()
+    SAME = ""
+    PICK = "__pick__"
+    MAX_RECENT = 5
+
+    def __init__(self, parent=None):
+        from PySide6.QtWidgets import QComboBox
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        lbl = QLabel("📁 輸出位置：", self)
+        lbl.setObjectName("muted")
+        self.combo = QComboBox(self)
+        self.combo.setMinimumWidth(320)
+        self.combo.setMaximumWidth(520)
+        lay.addWidget(lbl)
+        lay.addWidget(self.combo, 1)
+        s = app_settings()
+        self.recent: List[str] = [d for d in (s.value("output/recent", [], type=list) or []) if d]
+        current = s.value("output/dir", "", type=str) or ""
+        self._rebuild(current)
+        self.combo.activated.connect(self._on_activated)
+
+    def _rebuild(self, current: str):
+        self.combo.blockSignals(True)
+        self.combo.clear()
+        self.combo.addItem("與原始檔案相同的資料夾", self.SAME)
+        for d in self.recent:
+            self.combo.addItem(d, d)
+            self.combo.setItemData(self.combo.count() - 1, d, Qt.ToolTipRole)
+        self.combo.addItem("選擇其他資料夾…", self.PICK)
+        idx = self.combo.findData(current)
+        self.combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self._last = self.combo.currentData()
+        self.combo.blockSignals(False)
+
+    def _on_activated(self, _index: int):
+        from PySide6.QtWidgets import QFileDialog
+        data = self.combo.currentData()
+        if data == self.PICK:
+            start = self._last or os.path.expanduser("~")
+            d = QFileDialog.getExistingDirectory(self, "選擇輸出資料夾", start)
+            if not d:
+                self._rebuild(self._last)          # 取消 → 回到原本的選擇
+                return
+            data = os.path.normpath(d)
+        self.set_dir(data)
+
+    def set_dir(self, d: str):
+        if d:
+            self.recent = [d] + [r for r in self.recent if os.path.normcase(r) != os.path.normcase(d)]
+            del self.recent[self.MAX_RECENT:]
+        self._rebuild(d)
+        s = app_settings()
+        s.setValue("output/dir", d)
+        s.setValue("output/recent", self.recent)
+        self.changed.emit()
+
+    def out_dir(self) -> Optional[str]:
+        """None = 與原始檔相同資料夾"""
+        d = self.combo.currentData()
+        return d if d not in (self.SAME, self.PICK) else None

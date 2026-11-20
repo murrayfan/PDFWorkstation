@@ -3,7 +3,7 @@ import os
 import sys
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
@@ -21,6 +21,7 @@ from .organize import OrganizePage
 from .sign import SignPage
 from .html_page import HtmlPage
 from .tool_page import PAGE_PAD, ToolPage
+from .widgets import OutputDirSelector, app_settings
 from .worker import ToolWorker
 
 HOME = "__home__"
@@ -149,11 +150,11 @@ class HomePage(QWidget):
         row.addLayout(texts, 1)
         row.addWidget(b_help)
         row.addWidget(b_hide)
-        box.setVisible(not QSettings(APP_ID, APP_ID).value("hide_welcome", False, type=bool))
+        box.setVisible(not app_settings().value("hide_welcome", False, type=bool))
         return box
 
     def hide_welcome(self):
-        QSettings(APP_ID, APP_ID).setValue("hide_welcome", True)
+        app_settings().setValue("hide_welcome", True)
         self.welcome.setVisible(False)
         self._relayout()
 
@@ -331,6 +332,10 @@ class MainWindow(QMainWindow):
         row.addWidget(self.lbl_status)
         row.addWidget(self.btn_cancel)
         row.addStretch()
+        self.output_dir = OutputDirSelector(panel)
+        self.output_dir.changed.connect(self._output_dir_changed)
+        row.addWidget(self.output_dir)
+        row.addSpacing(8)
         row.addWidget(btn_clear)
         lay.addLayout(row)
         self.progress_bar = QProgressBar(panel)
@@ -380,10 +385,16 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, tool.name, problem)
             return
         files = page.input_files()
+        out_dir = self.output_dir.out_dir()
+        if out_dir and not os.path.isdir(out_dir):
+            QMessageBox.warning(self, tool.name, f"輸出資料夾不存在：\n{out_dir}\n\n請在下方「輸出位置」重新選擇。")
+            return
 
         target = None
         if tool.combine:
             start = page.default_output_path()
+            if out_dir:                       # 存檔對話框預設開在指定的輸出資料夾
+                start = os.path.join(out_dir, os.path.basename(start))
             ext = os.path.splitext(tool.default_output)[1]
             target, _ = QFileDialog.getSaveFileName(self, f"儲存 {tool.name} 結果", start, f"*{ext}")
             if not target:
@@ -394,7 +405,7 @@ class MainWindow(QMainWindow):
         self.append_log(f"▶ {tool.name}：{page.summary()}")
         self._set_status("處理中…", "busy")
 
-        worker = ToolWorker(tool, files, page.option_values(), target=target)
+        worker = ToolWorker(tool, files, page.option_values(), target=target, out_dir=out_dir)
         worker.progress.connect(self.on_progress)
         worker.done.connect(self.on_done)
         worker.finished.connect(self.on_thread_done)  # 執行緒真正結束才解除鎖定
@@ -408,6 +419,10 @@ class MainWindow(QMainWindow):
             self.btn_cancel.setEnabled(False)
             self._set_status("取消中…", "busy")
             self.append_log("⏹ 已要求取消，將在目前步驟結束後停止")
+
+    def _output_dir_changed(self):
+        d = self.output_dir.out_dir()
+        self.append_log(f"📁 輸出位置：{d}" if d else "📁 輸出位置：與原始檔案相同的資料夾")
 
     def on_thread_done(self):
         if self.worker is not None:

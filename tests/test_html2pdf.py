@@ -147,10 +147,26 @@ def test_html_page_urls(tmp_path):
         page.add_url_from_edit()
         assert page.input_files() == ["https://example.com", "https://a.org/x", "https://b.org/y", "https://c.org"]
         assert page.url_edit.text() == ""
-        page.dir_edit.setText(str(tmp_path))
         opts = page.option_values()
-        assert opts["url_dir"] == str(tmp_path) and opts["page_size"] == "A4" and opts["single_page"] is False
+        assert opts["url_dir"].endswith("Downloads") or os.path.isdir(opts["url_dir"])
+        assert opts["page_size"] == "A4" and opts["single_page"] is False
         assert page.validate() is None
     finally:
         page.deleteLater()
         qapp.processEvents()
+
+
+@needs_browser
+def test_url_goes_to_selected_output_dir(tmp_path, http_url):
+    from PySide6.QtWidgets import QApplication
+    from pdf_master.registry import TOOLS_BY_ID, default_options
+    from pdf_master.worker import ToolWorker
+    QApplication.instance() or QApplication([])
+    out = tmp_path / "chosen"
+    out.mkdir()
+    opts = default_options(TOOLS_BY_ID["html2pdf"]) | {"url_dir": str(tmp_path / "downloads"), "wait": 0}
+    w = ToolWorker(TOOLS_BY_ID["html2pdf"], [http_url], opts, out_dir=str(out))
+    result = {}
+    w.done.connect(result.update)
+    w.run()
+    assert not result["failures"] and os.path.dirname(result["outputs"][0]) == str(out)

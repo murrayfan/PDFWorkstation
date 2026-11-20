@@ -103,3 +103,9 @@ def sample_xlsx(tmp_path):
 def _isolated_signature_dir(tmp_path, monkeypatch):
     """簽名庫改用暫存資料夾，測試不寫入使用者的 %APPDATA%"""
     monkeypatch.setenv("PDFMASTER_SIG_DIR", str(tmp_path / "signatures"))
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings(tmp_path, monkeypatch):
+    """使用者設定改寫到暫存 ini，測試不修改 Windows 登錄中的真實設定"""
+    monkeypatch.setenv("PDFMASTER_SETTINGS_INI", str(tmp_path / "settings.ini"))
