@@ -4,6 +4,14 @@ param (
 
 $ErrorActionPreference = "Stop"
 
+# Scripts live in scripts/; resolve relative default paths against the repo root
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+function Resolve-RepoPath([string]$p) {
+    if ($p -and -not [System.IO.Path]::IsPathRooted($p) -and -not (Test-Path $p)) { return (Join-Path $RepoRoot $p) }
+    return $p
+}
+$CertPath = Resolve-RepoPath $CertPath
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " Installing Certificate to Trusted Store..." -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan

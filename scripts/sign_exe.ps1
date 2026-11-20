@@ -1,5 +1,5 @@
 param (
-    [string]$ExePath = "dist\PDFMasterToolbox.exe",
+    [string]$ExePath = "dist\PDFWorkstation.exe",
     
     # Mode 1: Use certificate thumbprint (for Domain or Local Machine certs)
     [string]$CertThumbprint = "",
@@ -15,9 +15,17 @@ param (
 
 $ErrorActionPreference = "Stop"
 
+# Scripts live in scripts/; resolve relative default paths against the repo root
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+function Resolve-RepoPath([string]$p) {
+    if ($p -and -not [System.IO.Path]::IsPathRooted($p) -and -not (Test-Path $p)) { return (Join-Path $RepoRoot $p) }
+    return $p
+}
+$ExePath = Resolve-RepoPath $ExePath
+
 if (-not (Test-Path $ExePath)) {
-    if (Test-Path "dist\ExcelSheetToPDF.exe") {
-        $ExePath = "dist\ExcelSheetToPDF.exe"
+    if (Test-Path (Join-Path $RepoRoot "dist\ExcelSheetToPDF.exe")) {
+        $ExePath = Join-Path $RepoRoot "dist\ExcelSheetToPDF.exe"
     } else {
         Write-Error "Target EXE not found: $ExePath"
         exit 1
@@ -81,7 +89,7 @@ try {
     Write-Host "   Done: Signed successfully (offline)!" -ForegroundColor Green
 }
 
-$cerPath = "dist\PublisherCert.cer"
+$cerPath = Join-Path $RepoRoot "dist\PublisherCert.cer"
 try {
     Export-Certificate -Cert $cert -FilePath $cerPath -Force | Out-Null
     Write-Host "Public certificate exported to: $cerPath" -ForegroundColor Green

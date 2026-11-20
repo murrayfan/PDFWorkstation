@@ -16,6 +16,24 @@ def sanitize_filename(name: str) -> str:
     """清理 Windows 檔名中的非法字元"""
     return re.sub(r'[\\/*?:"<>|]', '_', str(name)).strip()
 
+_HEX_RE = re.compile(r"^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
+_CSS_ALIGN = {"left": "left", "right": "right", "center": "center",
+              "centerContinuous": "center", "justify": "justify", "distributed": "justify"}
+
+
+def _hex_rgb(color) -> Optional[str]:
+    """
+    取出 openpyxl Color 的 6 碼 RGB。主題色 / 索引色 (theme / indexed) 的 .rgb
+    不是字串而是錯誤描述文字，必須排除，否則會產生破損的 HTML 屬性。
+    """
+    if color is None or getattr(color, "type", "rgb") != "rgb":
+        return None
+    rgb = getattr(color, "rgb", None)
+    if not isinstance(rgb, str) or not _HEX_RE.match(rgb):
+        return None
+    return rgb[-6:].upper()
+
+
 def check_excel_com_available() -> bool:
     """檢查本機是否有安裝微軟 Excel 並支援 COM 自動化"""
     try:
@@ -385,12 +403,7 @@ class ExcelConverter:
                         max_len = char_len
             col_weights[c_idx - 1] = max(max_len, 4)
 
-        total_weight = sum(col_weights)
-        col_pcts = [max(int((w / total_weight) * 100), 5) for w in col_weights]
-        
-        pct_diff = 100 - sum(col_pcts)
-        if pct_diff != 0 and len(col_pcts) > 0:
-            col_pcts[-1] += pct_diff
+        col_pcts = ExcelConverter._column_percentages(col_weights)
 
         if max_col <= 4:
             base_font = 13.0
@@ -457,26 +470,24 @@ class ExcelConverter:
                     if c_span > 1:
                         span_attr += f" colspan='{c_span}'"
 
-                width_attr = f" width='{col_pcts[c_idx - 1]}%'"
+                width_attr = f" width='{col_pcts[c_idx - 1]}%'" if col_pcts[c_idx - 1] else ""
 
                 cell_styles = []
-                if cell.font:
-                    if cell.font.bold and not is_first_row:
+                if cell.font and not is_first_row:
+                    if cell.font.bold:
                         cell_styles.append("font-weight: bold;")
-                    if cell.font.color and cell.font.color.rgb and isinstance(cell.font.color.rgb, str):
-                        rgb_str = cell.font.color.rgb[-6:]
-                        if not is_first_row:
-                            cell_styles.append(f"color: #{rgb_str};")
-                
-                if cell.alignment and cell.alignment.horizontal:
-                    cell_styles.append(f"text-align: {cell.alignment.horizontal};")
-                
-                if cell.fill and cell.fill.start_color and cell.fill.start_color.rgb:
-                    color_val = str(cell.fill.start_color.rgb)
-                    if len(color_val) >= 6 and not is_first_row:
-                        bg_rgb = color_val[-6:]
-                        if bg_rgb != "000000":
-                            cell_styles.append(f"background-color: #{bg_rgb};")
+                    fg = _hex_rgb(cell.font.color)
+                    if fg:
+                        cell_styles.append(f"color: #{fg};")
+
+                h_align = cell.alignment.horizontal if cell.alignment else None
+                if h_align in _CSS_ALIGN:
+                    cell_styles.append(f"text-align: {_CSS_ALIGN[h_align]};")
+
+                if cell.fill and cell.fill.fill_type == "solid" and not is_first_row:
+                    bg = _hex_rgb(cell.fill.start_color)
+                    if bg and bg != "000000":
+                        cell_styles.append(f"background-color: #{bg};")
 
                 style_attr = f" style='{' '.join(cell_styles)}'" if cell_styles else ""
                 tag = "th" if is_first_row else "td"
@@ -488,6 +499,37 @@ class ExcelConverter:
 
         html_lines.append("</table></body></html>")
         return "\n".join(html_lines)
+
+    @staticmethod
+    def _column_percentages(weights: List[int]) -> List[int]:
+        """
+        依內容長度分配欄寬百分比：每欄有最小寬度、總和恰為 100、且不會出現 0 或負值。
+        欄數很多時最小寬度自動下修 (例如 30 欄時每欄至少 1%)。
+        """
+        n = len(weights)
+        if n == 0:
+            return []
+        if n > 100:
+            # 整數百分比無法讓每欄 >= 1%，交由排版引擎自動分配 (0 = 不指定寬度)
+            return [0] * n
+        min_pct = min(5.0, 100.0 / n * 0.5)
+        total = float(sum(weights)) or 1.0
+        raw = [max(w / total * 100.0, min_pct) for w in weights]
+        scale = 100.0 / sum(raw)
+        scaled = [r * scale for r in raw]
+        pcts = [max(1, int(s)) for s in scaled]
+        # 用最大餘數法補足/扣除差額，維持總和 100
+        diff = 100 - sum(pcts)
+        order = sorted(range(n), key=lambda i: scaled[i] - int(scaled[i]), reverse=diff > 0)
+        i = 0
+        while diff != 0 and i < n * 4:
+            k = order[i % n]
+            if diff > 0:
+                pcts[k] += 1; diff -= 1
+            elif pcts[k] > 1:
+                pcts[k] -= 1; diff += 1
+            i += 1
+        return pcts
 
     @staticmethod
     def _get_unique_pdf_path(out_folder: str, stem: str, sheet_name: str) -> str:

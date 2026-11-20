@@ -1,50 +1,95 @@
-# PDF 全能大師 (PDF Master Toolbox)
+# PDF 文件工作站 (PDF Workstation)
 
-使用 **Python + uv + PySide6 + PyMuPDF + pdf2docx + pypdf + Office COM** 打造的本機離線全功能 PDF 工作台。  
-具備類似 **[iLovePDF](https://www.ilovepdf.com/zh-tw)** 的高頻實用功能，**100% 本機離線處理，零資料外洩風險**，適合處理機密財務、人事與商業文件！
+使用 **Python + uv + PySide6 + PyMuPDF + pdf2docx + pypdf + python-pptx + Office COM** 打造的本機離線全功能 PDF 工作台。  
+提供與線上 PDF 工具網站相當的常用功能，**100% 本機離線處理，零資料外洩風險**，適合處理機密財務、人事與商業文件！
 
 ---
 
-## 🌟 核心功能一覽 (iLovePDF 離線對應版)
+## 🌟 功能一覽（25 種工具）
 
-| 功能模組 | 圖示 | 功能說明 | 核心技術 |
-| :--- | :---: | :--- | :--- |
-| **Office 轉 PDF** | 📊 | 支援 **Excel (.xlsx/.xls/.xlsm)**、**Word (.docx/.doc)** 與 **PowerPoint (.pptx/.ppt)** 轉 PDF。<br>• Excel 每個工作表獨立轉 PDF、滿版大字、寬度防換行截斷、強制保留格線。<br>• 調用 Windows 原生 Office COM 引擎，100% 零跑版高保真轉換。 | 雙引擎 (Office COM + openpyxl/Qt 向量繪圖) |
-| **圖片轉 PDF** | 🖼️ | 將多張手機拍照或掃描圖片 (JPG/PNG/BMP) 拖曳加入、自由調整順序，一鍵拼合成單一 PDF。 | `pymupdf` (極速無損轉換) |
-| **PDF 合併** | 🔗 | 將多個 PDF 拖曳加入、自由上下移動調整順序，一鍵合併為單一文件。 | `pypdf.PdfWriter` |
-| **PDF 分割 / 提取** | ✂️ | 支援「每 1 頁拆成獨立 PDF」或「指定自訂頁碼範圍 (例如 `1-3, 5, 8-10`)」提取。 | `pypdf.PdfReader` |
-| **PDF 轉 Word** | 📝 | 高保真將 PDF 轉為 `.docx`，保留原始表格邊框、段落結構、字體樣式與圖像。 | `pdf2docx` (AI 版面結構還原) |
-| **PDF 轉 圖片** | 🎨 | 支援 150/200/300 DPI 超高解析度將每頁導出為高品質 PNG 或 JPG 圖像。 | `pymupdf` (極速光柵化) |
-| **旋轉 / 頁碼 / 壓縮** | 🛠️ | • **旋轉 PDF**：支援 90° / 180° / 270° 順時針批次旋轉，拯救反向掃描檔。<br>• **加入頁碼**：頁尾自動居中/靠右標註 `1 / 10` 或 `第 1 頁`。<br>• **PDF 壓縮**：深度垃圾回收、壓縮 font/image/stream 瘦身以利 Email 傳送。 | `pymupdf` (進階流處理) |
-| **浮水印 & 安全加密** | 🔒 | • 批次加入半透明傾斜文字浮水印。<br>• AES-128 高強度密碼加密保護防竊取。<br>• 輸入密碼快速解除既有 PDF 限制。 | `pymupdf` + `pypdf` |
+| 分類 | 工具 |
+| :--- | :--- |
+| **整理 PDF** | 整理頁面（縮圖拖曳排序、旋轉、刪除、插入空白頁，可跨多個 PDF，支援復原）・合併 PDF（拖曳排序）・分割 PDF（每頁 / 依範圍 / 每 N 頁）・移除頁面・擷取頁面 |
+| **最佳化** | 壓縮 PDF（低 / 推薦 / 極限三段，依實際 DPI 降採樣）・修復 PDF |
+| **轉為 PDF** | HTML / 網頁轉 PDF（網址或 .html，使用內建 Edge 算圖，可選紙張、邊界、背景、單頁長圖）・圖片轉 PDF（A4 / Letter / 原尺寸，自動依 EXIF 轉正）・Word 轉 PDF・PowerPoint 轉 PDF・Excel 轉 PDF（每工作表一檔） |
+| **從 PDF 轉出** | PDF 轉圖片（JPG / PNG，150–300 DPI）・PDF 轉 Word・PDF 轉 PowerPoint・PDF 轉 Excel（自動偵測表格） |
+| **編輯 PDF** | 旋轉・加入頁碼・文字浮水印（支援中文）・裁切（自動去白邊 / 固定邊距） |
+| **安全性** | 簽署 PDF（手寫 / 打字 / 上傳簽名，拖曳放置、縮放，可加日期與文字，簽名保存在本機）・比較 PDF（文字逐字 / 視覺外觀比對，左右並排標示差異，可匯出比較報告）・AES-256 加密・解除密碼・塗黑遮蔽（永久移除文字） |
+
+共通行為：
+- **永不覆蓋檔案**：輸出與既有檔案同名時自動加上 ` (1)`、` (2)`。
+- **批次處理不中斷**：單一檔案失敗會列出原因並繼續處理其餘檔案，可隨時取消。
+- **錯誤訊息中文化**：加密檔、損毀檔、檔案被其他程式開啟等情況都會說明處理方式。
+- Word / PowerPoint 轉 PDF 需要本機安裝 Microsoft Office；Excel 未安裝時會改用內建引擎。
 
 ---
 
 ## 🚀 快速開始
 
-### 1. 本地啟動開發模式
+### 1. 安裝相依套件
 ```bash
-python -m uv run python main.py
+uv sync                      # 含開發工具 (pytest / pyinstaller / pyflakes)
+```
+> 沒有 uv 時：`.venv\Scripts\python.exe -m pip install -e . pytest pyinstaller pyflakes`
+
+### 2. 啟動程式
+```bash
+uv run python main.py        # 或：uv run python -m pdf_master
 ```
 
-### 2. 重新打包為獨立 EXE
-雙擊滑鼠執行 `build.bat`，或在命令列執行：
+### 3. 執行測試
 ```bash
-python -m uv run pyinstaller --noconsole --onefile --clean --name "PDFMasterToolbox" main.py
+uv run pytest                # 測試素材在暫存資料夾產生，不會留下檔案
 ```
-打包完成後將自動調用 `sign_exe.ps1` 蓋上 Authenticode 數位簽章與 DigiCert 權威時間戳！
 
-- 執行檔路徑：👉 `dist/PDFMasterToolbox.exe`
+### 4. 打包為獨立 EXE
+雙擊 `scripts\build.bat`：依序 **執行測試 → PyInstaller 打包 → Authenticode 數位簽章**。
+- 執行檔：`dist\PDFWorkstation.exe`
+- 公鑰憑證：`dist\PublisherCert.cer`
+
+> 若 Python 來自 miniconda / Anaconda，`build.bat` 會自動把 `<base>\Library\bin` 加入 PATH，
+> 否則 PyInstaller 會漏掉 `libexpat.dll` 等 DLL，導致 EXE 啟動即閃退。
 
 ---
 
-## 📂 專案檔案結構
+## 📂 專案結構
 
-- [`main.py`](file:///D:/PY_Projects/main.py)：卡片式 8 大分頁工作台主程式 (PySide6)。
-- [`pdf_tools.py`](file:///D:/PY_Projects/pdf_tools.py)：iLovePDF 核心工具庫（Office轉檔、圖片轉PDF、合併、分割、轉Word、轉圖片、旋轉、頁碼、壓縮、浮水印、加密解鎖）。
-- [`converter.py`](file:///D:/PY_Projects/converter.py)：Excel 轉 PDF 專用雙引擎模組。
-- [`build.bat`](file:///D:/PY_Projects/build.bat)：Windows 一鍵自動化打包與數位簽章腳本。
-- [`sign_exe.ps1`](file:///D:/PY_Projects/sign_exe.ps1)：Authenticode 數位簽署腳本（支援自簽、網域憑證、外部 PFX）。
-- [`install_cert.ps1`](file:///D:/PY_Projects/install_cert.ps1)：自動匯入並信任自簽憑證腳本。
-- [`verify_signature.ps1`](file:///D:/PY_Projects/verify_signature.ps1)：驗證 EXE 數位簽章完整性腳本。
-- `dist/PDFMasterToolbox.exe`：已打包完成、包含全部 8 大功能的單一獨立綠色執行檔。
+```
+PY_Projects/
+├── main.py                     啟動入口 (開發執行 / PyInstaller 進入點)
+├── src/pdf_master/             應用程式套件
+│   ├── app.py                  主視窗：首頁工具格、分類導覽、工具頁 (自動產生)、日誌區
+│   ├── registry.py             工具註冊表：25 個工具的名稱、分類、選項與執行函式
+│   ├── jobs.py                 任務環境：輸出路徑 (不覆蓋)、進度回報
+│   ├── errors.py               例外 → 中文錯誤訊息
+│   ├── organize.py             整理頁面：縮圖格線、背景算圖、拖曳排序、復原
+│   ├── compare.py              比較 PDF 核心：文字兩層 diff、視覺像素比對、比較報告
+│   ├── compare_page.py         比較 PDF 頁面：左右並排、變更清單、同步翻頁
+│   ├── html2pdf.py             HTML 轉 PDF：Edge 無頭模式 + DevTools 協定列印
+│   ├── html_page.py            HTML 轉 PDF 頁面 (網址輸入)
+│   ├── tool_page.py            自動產生的通用工具頁
+│   ├── sign.py                 簽署 PDF：簽名建立對話框、簽名庫、頁面上拖曳 / 縮放
+│   ├── help_content.py         使用教學內容：快速入門、各工具步驟、常見問題、快捷鍵
+│   ├── help_dialog.py          使用教學視窗、關於視窗
+│   ├── widgets.py              可重用元件：拖放區、檔案清單、卡片
+│   ├── styles.py               QSS 樣式表
+│   ├── worker.py               通用背景任務：逐檔隔離錯誤、整體進度、可取消
+│   ├── pdf_tools.py            PDF 核心處理函式
+│   └── excel_converter.py      Excel 轉 PDF 雙引擎 (Office COM / openpyxl + Qt)
+├── tests/                      pytest 測試 (功能、旋轉頁渲染、端對端、UI 冒煙)
+├── scripts/                    build.bat、sign_exe.ps1、verify_signature.ps1、install_cert.ps1
+├── packaging/                  PyInstaller 設定 (PDFWorkstation.spec)
+├── docs/                       數位簽章指南、設計說明、開發筆記
+└── pyproject.toml / uv.lock
+```
+
+本機專用、不納入版控：`.venv/`、`build/`、`dist/`、`_archive/`（舊的一次性測試腳本與輸出）。
+
+### 簽章相關腳本
+| 腳本 | 用途 |
+| :--- | :--- |
+| `scripts\sign_exe.ps1` | Authenticode 簽署 (自簽 / 憑證指紋 / 外部 PFX) |
+| `scripts\verify_signature.ps1` | 檢視 EXE 簽章、發布者、時間戳 |
+| `scripts\install_cert.ps1` | 將 `PublisherCert.cer` 匯入受信任區 |
+
+腳本可在任何目錄下執行，預設路徑一律以專案根目錄為基準。詳見 [docs/CODE_SIGNING_GUIDE.md](docs/CODE_SIGNING_GUIDE.md)。

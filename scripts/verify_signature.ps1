@@ -1,6 +1,12 @@
 param (
-    [string]$ExePath = "dist\ExcelSheetToPDF.exe"
+    [string]$ExePath = "dist\PDFWorkstation.exe"
 )
+
+# Scripts live in scripts/; resolve relative default paths against the repo root
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+if ($ExePath -and -not [System.IO.Path]::IsPathRooted($ExePath) -and -not (Test-Path $ExePath)) {
+    $ExePath = Join-Path $RepoRoot $ExePath
+}
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " Checking Authenticode Digital Signature..." -ForegroundColor Cyan

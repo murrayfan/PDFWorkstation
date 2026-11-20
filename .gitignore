@@ -17,30 +17,23 @@ env/
 venv/
 ENV/
 
-# Temporary Test Files & Outputs
+# Generated documents / binaries (tests create their fixtures in a temp dir)
 *.png
 *.jpg
 *.jpeg
 *.docx
 *.pdf
+*.xlsx
 *.zip
-test_output_pdf/
-test_improved_output/
-wide_test_output/
-toolbox_test_results/
-sample_test.xlsx
-wide_test.xlsx
-test_layout.py
-test_pdf.py
-test_comfort.py
-test_render_fix.py
-test_run.py
-test_wide_table.py
-test_all_pdf_tools.py
-test_new_features.py
 
-# PyInstaller spec cache
-*.spec
+# Archived scratch scripts & old outputs (kept locally, not versioned)
+_archive/
+
+# Test cache
+.pytest_cache/
+
+# PyInstaller: only packaging/*.spec is versioned
+/*.spec
 
 # IDE / Editor
 .vscode/

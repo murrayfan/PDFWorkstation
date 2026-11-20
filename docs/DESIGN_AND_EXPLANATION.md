@@ -98,7 +98,7 @@ flowchart TD
 
 ## 4. 核心程式碼逐層詳解
 
-### 4.1 轉檔核心：[`converter.py`](file:///D:/PY_Projects/converter.py)
+### 4.1 轉檔核心：[`converter.py`](../src/pdf_master/excel_converter.py)
 
 #### 1. 檔名合法性清洗
 Windows 檔案系統不允許檔名中包含 `\ / : * ? " < > |`，若工作表名稱包含斜線或問號（如 `財務分析(3/15)` 或 `營收?`），直接存檔會引發 `OSError`。
@@ -164,7 +164,7 @@ def check_excel_com_available() -> bool:
 
 ---
 
-### 4.2 UI 介面與多執行緒：[`main.py`](file:///D:/PY_Projects/main.py)
+### 4.2 UI 介面與多執行緒：[`main.py`](../src/pdf_master/app.py)
 
 #### 1. 自訂檔案拖曳區 (`DropArea`)
 透過繼承 `QFrame` 並啟用 `setAcceptDrops(True)`，覆寫三大事件：
