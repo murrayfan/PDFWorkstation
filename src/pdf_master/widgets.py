@@ -125,6 +125,13 @@ class FileList(QListWidget):
             added += 1
         return added
 
+    def keep_only(self, paths) -> None:
+        """只保留指定的項目 (順序不變)"""
+        keep = set(paths)
+        for row in range(self.count() - 1, -1, -1):
+            if self.item(row).data(Qt.UserRole) not in keep:
+                self.takeItem(row)
+
     def remove_selected(self):
         for item in self.selectedItems():
             self.takeItem(self.row(item))

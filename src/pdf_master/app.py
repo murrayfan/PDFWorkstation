@@ -1,4 +1,5 @@
 """主視窗：首頁工具格 + 分類導覽 + 由工具註冊表自動產生的工具頁 + 日誌區。"""
+import html
 import os
 import sys
 from typing import Dict, List, Optional
@@ -31,6 +32,14 @@ HOME = "__home__"
 #  首頁工具卡
 # ============================================================================
 
+def tool_tooltip(tool: Tool) -> str:
+    """滑鼠停留時顯示的功能說明 (名稱、說明、注意事項)"""
+    parts = [f"<b>{html.escape(tool.icon)} {html.escape(tool.name)}</b>", html.escape(tool.description)]
+    if tool.tip:
+        parts.append(f"<span style='color:#cbd5e1'>💡 {html.escape(tool.tip)}</span>")
+    return "<p style='white-space:normal; width:320px'>" + "<br>".join(parts) + "</p>"
+
+
 class ToolCard(QFrame):
     clicked = Signal(str)
 
@@ -56,7 +65,7 @@ class ToolCard(QFrame):
         lay.addWidget(icon)
         lay.addWidget(name)
         lay.addWidget(desc, 1)
-        self.setToolTip(tool.description)
+        self.setToolTip(tool_tooltip(tool))
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -262,7 +271,7 @@ class MainWindow(QMainWindow):
                 page.run_requested.connect(self.run_tool)
                 self.tool_pages[tool.id] = page
                 self._add_page(tool.id, page)
-                self._add_nav_item(f"{tool.icon}   {tool.name}", tool.id)
+                self._add_nav_item(f"{tool.icon}   {tool.name}", tool.id, tool_tooltip(tool))
         self.nav.currentItemChanged.connect(self._on_nav)
         self.nav.setCurrentRow(self.nav_rows[HOME])
 
@@ -285,8 +294,10 @@ class MainWindow(QMainWindow):
         scroll.setWidget(widget)
         self.pages[key] = self.stack.addWidget(scroll)
 
-    def _add_nav_item(self, text: str, key: str):
+    def _add_nav_item(self, text: str, key: str, tooltip: str = ""):
         item = QListWidgetItem(text)
+        if tooltip:
+            item.setToolTip(tooltip)
         item.setData(Qt.UserRole, key)
         item.setSizeHint(QSize(0, 34))
         self.nav.addItem(item)
@@ -408,6 +419,7 @@ class MainWindow(QMainWindow):
         worker = ToolWorker(tool, files, page.option_values(), target=target, out_dir=out_dir)
         worker.progress.connect(self.on_progress)
         worker.done.connect(self.on_done)
+        self._running_page = page
         worker.finished.connect(self.on_thread_done)  # 執行緒真正結束才解除鎖定
         self.worker = worker
         self.set_busy(True)
@@ -459,6 +471,11 @@ class MainWindow(QMainWindow):
             self._set_status(f"完成・產出 {len(outputs)} 個檔案", "ok")
             summary = f"完成！共產出 {len(outputs)} 個檔案。"
         self.append_log(("✔ " if not failures and not cancelled else "⚠ ") + summary.rstrip("："))
+        after_run = getattr(getattr(self, "_running_page", None), "after_run", None)
+        if after_run:
+            after_run(result)
+            if failures and outputs and not cancelled and not self._running_page.tool.combine:
+                self.append_log("  ℹ 已成功的檔案已從清單移除，清單中保留失敗的檔案，可修正後重試")
         self.show_result_dialog(summary, outputs, failures)
 
     def show_result_dialog(self, summary: str, outputs: List[str], failures: list):

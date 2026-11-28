@@ -93,3 +93,33 @@ def test_double_click_while_busy_does_not_start_second_worker(window, monkeypatc
         wait(qapp, 50)
     assert w.worker is None and len(calls) == 1
     assert all(p.run_btn.isEnabled() for p in w.tool_pages.values())
+
+
+def test_file_list_after_run_keeps_only_failures(window, tmp_path):
+    w, _ = window
+    files = []
+    for name in ("a.pdf", "b.pdf", "c.pdf"):
+        p = tmp_path / name
+        p.write_bytes(b"%PDF-1.4")
+        files.append(str(p))
+
+    page = w.tool_pages["rotate"]
+    w._running_page = page
+    page.file_list.add_paths(files)
+    w.on_done({"outputs": ["x"], "failures": [(page.file_list.paths()[1], "壞檔")], "cancelled": False})
+    assert page.file_list.paths() == [page.file_list.paths()[0]] and page.file_list.paths()[0].endswith("b.pdf")
+
+    w.on_done({"outputs": ["x"], "failures": [], "cancelled": False})
+    assert page.file_list.count() == 0
+
+    page.file_list.add_paths(files)
+    w.on_done({"outputs": [], "failures": [], "cancelled": True})          # 取消：清單不變
+    assert page.file_list.count() == 3
+
+    merge = w.tool_pages["merge"]                                           # 合併類：失敗時全部保留
+    w._running_page = merge
+    merge.file_list.add_paths(files)
+    w.on_done({"outputs": [], "failures": [("out.pdf", "失敗")], "cancelled": False})
+    assert merge.file_list.count() == 3
+    w.on_done({"outputs": ["out.pdf"], "failures": [], "cancelled": False})
+    assert merge.file_list.count() == 0

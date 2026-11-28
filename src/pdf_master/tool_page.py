@@ -152,6 +152,17 @@ class ToolPage(QWidget):
     def input_files(self) -> List[str]:
         return self.file_list.paths()
 
+    def after_run(self, result: dict) -> None:
+        """執行完成後：移除已成功處理的檔案，只留下失敗的方便重試；取消時清單不變。"""
+        if result.get("cancelled"):
+            return
+        failed = [p for p, _ in result.get("failures", [])]
+        if self.tool.combine:
+            if not failed:                 # 合併類：全部檔案一起處理，成功才清空
+                self.file_list.clear()
+            return
+        self.file_list.keep_only(failed)
+
     def default_output_path(self) -> str:
         return os.path.join(os.path.dirname(self.input_files()[0]), self.tool.default_output)
 

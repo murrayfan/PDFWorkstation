@@ -69,3 +69,15 @@ def test_legacy_signatures_are_migrated(tmp_path, monkeypatch):
     monkeypatch.setattr(S.QStandardPaths, "writableLocation", staticmethod(lambda loc: str(base)))
     d = S.signature_dir()
     assert d == str(base / "signatures") and os.path.exists(os.path.join(d, "sig_1.png"))
+
+
+def test_tool_tooltips_on_hover(qapp):
+    from pdf_master.app import MainWindow, tool_tooltip
+    w = MainWindow()
+    try:
+        for t in TOOLS:
+            tip = w.nav.item(w.nav_rows[t.id]).toolTip()
+            assert tip == tool_tooltip(t) and t.description in tip, t.id
+        assert "ODA File Converter" in tool_tooltip(next(t for t in TOOLS if t.id == "dxf2pdf"))
+    finally:
+        w.close()
