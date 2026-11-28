@@ -3,11 +3,16 @@ import os
 import threading
 from typing import Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut, QTransform
+import math
+
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtGui import (
+    QColor, QCursor, QFont, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QShortcut,
+    QTransform,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QLabel, QListView, QListWidget,
-    QListWidgetItem, QMenu, QPushButton, QScrollArea, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QListWidgetItem, QMenu, QPushButton, QScrollArea, QStyle, QStyledItemDelegate, QToolTip, QVBoxLayout, QWidget,
 )
 
 from .errors import friendly_error
@@ -20,6 +25,9 @@ THUMB_PX = 180            # 縮圖算圖尺寸 (最長邊)
 CELL = QSize(150, 206)    # 每格大小
 BOX = QRect(15, 10, 120, 150)   # 縮圖顯示區 (相對於格子)
 UNDO_LIMIT = 50
+BTN = 26                  # 縮圖上快捷鈕直徑
+# (提示文字, 滑鼠移上時的底色)
+PAGE_BUTTONS = (("向右旋轉 90°", "#2563eb"), ("刪除此頁", "#dc2626"))
 SOURCE_COLORS = ["#2563eb", "#db2777", "#059669", "#d97706", "#7c3aed", "#0891b2", "#dc2626", "#4d7c0f"]
 
 Key = Tuple[str, int]
@@ -106,9 +114,59 @@ class PageDelegate(QStyledItemDelegate):
 
     @staticmethod
     def _buttons(cell: QRect) -> Tuple[QRect, QRect]:
-        top = cell.top() + BOX.top() + 4
-        right = cell.left() + BOX.right() - 4
-        return QRect(right - 50, top, 24, 24), QRect(right - 23, top, 24, 24)
+        top = cell.top() + BOX.top() + 6
+        right = cell.left() + BOX.right() - 6
+        return QRect(right - 2 * BTN - 6, top, BTN, BTN), QRect(right - BTN, top, BTN, BTN)
+
+    @staticmethod
+    def _draw_rotate_icon(p: QPainter, r: QRect, color: QColor):
+        """順時針旋轉圖示：開口在上方的圓弧 + 箭頭"""
+        c = QPointF(r.center()) + QPointF(0.5, 0.5)
+        rad = r.width() * 0.24
+        start, span = 100.0, -290.0
+        pen = QPen(color, 1.9)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawArc(QRectF(c.x() - rad, c.y() - rad, 2 * rad, 2 * rad), int(start * 16), int(span * 16))
+        end = math.radians(start + span)
+        tip_base = QPointF(c.x() + rad * math.cos(end), c.y() - rad * math.sin(end))
+        d = QPointF(math.sin(end), math.cos(end))            # 順時針切線方向
+        n = QPointF(math.cos(end), -math.sin(end))           # 徑向
+        a = 3.4
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        p.drawPolygon(QPolygonF([tip_base + d * a, tip_base - d * (a * 0.35) + n * a,
+                                 tip_base - d * (a * 0.35) - n * a]))
+
+    @staticmethod
+    def _draw_close_icon(p: QPainter, r: QRect, color: QColor):
+        k = r.width() * 0.17
+        c = QPointF(r.center()) + QPointF(0.5, 0.5)
+        pen = QPen(color, 1.9)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        path = QPainterPath()
+        path.moveTo(c + QPointF(-k, -k))
+        path.lineTo(c + QPointF(k, k))
+        path.moveTo(c + QPointF(k, -k))
+        path.lineTo(c + QPointF(-k, k))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+
+    def _paint_buttons(self, p: QPainter, cell: QRect, view):
+        mouse = view.viewport().mapFromGlobal(QCursor.pos()) if view is not None else None
+        draw = (self._draw_rotate_icon, self._draw_close_icon)
+        for rect, (_tip, accent), icon in zip(self._buttons(cell), PAGE_BUTTONS, draw):
+            hot = mouse is not None and rect.contains(mouse)
+            rf = QRectF(rect)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(15, 23, 42, 40))                       # 陰影
+            p.drawEllipse(rf.translated(0, 1.5))
+            p.setBrush(QColor(accent) if hot else QColor("#ffffff"))
+            p.setPen(QPen(QColor(accent) if hot else QColor("#e2e8f0"), 1))
+            p.drawEllipse(rf.adjusted(0.5, 0.5, -0.5, -0.5))
+            icon(p, rect, QColor("#ffffff") if hot else QColor(accent))
 
     def _pixmap(self, spec: dict) -> Optional[QPixmap]:
         img = self.page.thumbs.get((spec["src"], spec["page"]))
@@ -211,16 +269,16 @@ class PageDelegate(QStyledItemDelegate):
 
         # 滑鼠移入：快捷鈕
         if hover:
-            for rect, glyph, color in zip(self._buttons(cell), ("↻", "✕"), ("#2563eb", "#dc2626")):
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor(color))
-                p.drawEllipse(rect)
-                p.setPen(QColor("#ffffff"))
-                bf = QFont(option.font)
-                bf.setBold(True)
-                p.setFont(bf)
-                p.drawText(rect, Qt.AlignCenter, glyph)
+            self._paint_buttons(p, cell, option.widget)
         p.restore()
+
+    def helpEvent(self, event, view, option, index):
+        if event.type() == QEvent.ToolTip:
+            for rect, (tip, _accent) in zip(self._buttons(option.rect), PAGE_BUTTONS):
+                if rect.contains(event.pos()):
+                    QToolTip.showText(event.globalPos(), tip, view, rect)
+                    return True
+        return super().helpEvent(event, view, option, index)
 
     def editorEvent(self, event, model, option, index):
         if event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick):
@@ -259,6 +317,16 @@ class PageGrid(QListWidget):
         self.setMouseTracking(True)
         self.setMinimumHeight(340)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+
+    def mouseMoveEvent(self, event):
+        # 快捷鈕的滑鼠移入效果與手形游標 (格子內移動時 Qt 不會自動重繪)
+        pos = event.position().toPoint()
+        idx = self.indexAt(pos)
+        on_btn = idx.isValid() and any(r.contains(pos) for r in PageDelegate._buttons(self.visualRect(idx)))
+        self.viewport().setCursor(Qt.PointingHandCursor if on_btn else Qt.ArrowCursor)
+        if idx.isValid():
+            self.viewport().update(self.visualRect(idx))
+        super().mouseMoveEvent(event)
 
     def _external(self, event) -> bool:
         return event.source() is not self and event.mimeData().hasUrls()
