@@ -5,12 +5,12 @@
 
 ---
 
-## 🌟 功能一覽（26 種工具）
+## 🌟 功能一覽（27 種工具）
 
 | 分類 | 工具 |
 | :--- | :--- |
 | **整理 PDF** | 整理頁面（縮圖拖曳排序、旋轉、刪除、插入空白頁，可跨多個 PDF，支援復原）・合併 PDF（拖曳排序）・分割 PDF（每頁 / 依範圍 / 每 N 頁）・移除頁面・擷取頁面 |
-| **最佳化** | 壓縮 PDF（低 / 推薦 / 極限三段，依實際 DPI 降採樣）・修復 PDF |
+| **最佳化** | 壓縮 PDF（低 / 推薦 / 極限三段，依實際 DPI 降採樣）・OCR 文字辨識（掃描檔 / 圖片轉可搜尋 PDF 或文字檔，使用 Windows 內建 OCR，繁中＋英文）・修復 PDF |
 | **轉為 PDF** | HTML / 網頁轉 PDF（網址或 .html，使用內建 Edge 算圖，可選紙張、邊界、背景、單頁長圖）・圖片轉 PDF（A4 / Letter / 原尺寸，自動依 EXIF 轉正）・Word 轉 PDF・PowerPoint 轉 PDF・Excel 轉 PDF（每工作表一檔）・CAD 轉 PDF（DXF / DWG 向量輸出，保留圖層，支援配置頁與中文字型） |
 | **從 PDF 轉出** | PDF 轉圖片（JPG / PNG，150–300 DPI）・PDF 轉 Word・PDF 轉 PowerPoint・PDF 轉 Excel（自動偵測表格） |
 | **編輯 PDF** | 旋轉・加入頁碼・文字浮水印（支援中文）・裁切（自動去白邊 / 固定邊距） |
@@ -59,7 +59,7 @@ PY_Projects/
 ├── main.py                     啟動入口 (開發執行 / PyInstaller 進入點)
 ├── src/pdf_master/             應用程式套件
 │   ├── app.py                  主視窗：首頁工具格、分類導覽、工具頁 (自動產生)、日誌區
-│   ├── registry.py             工具註冊表：26 個工具的名稱、分類、選項與執行函式
+│   ├── registry.py             工具註冊表：27 個工具的名稱、分類、選項與執行函式
 │   ├── jobs.py                 任務環境：輸出路徑 (不覆蓋)、進度回報
 │   ├── errors.py               例外 → 中文錯誤訊息
 │   ├── organize.py             整理頁面：縮圖格線、背景算圖、拖曳排序、復原
@@ -67,6 +67,7 @@ PY_Projects/
 │   ├── compare_page.py         比較 PDF 頁面：左右並排、變更清單、同步翻頁
 │   ├── html2pdf.py             HTML 轉 PDF：Edge 無頭模式 + DevTools 協定列印
 │   ├── dxf2pdf.py              CAD 轉 PDF：ezdxf 繪圖引擎輸出向量 PDF，中文字型自動替換
+│   ├── ocr.py                  OCR：Windows 內建 OCR 引擎辨識，疊加隱形文字層產生可搜尋 PDF
 │   ├── html_page.py            HTML 轉 PDF 頁面 (網址輸入)
 │   ├── tool_page.py            自動產生的通用工具頁
 │   ├── sign.py                 簽署 PDF：簽名建立對話框、簽名庫、頁面上拖曳 / 縮放

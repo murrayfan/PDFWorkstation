@@ -52,6 +52,11 @@ def test_every_tool_runs(qapp, inputs, tool):
             opts[k] = FILL[k]
     if tool.id == "organize":   # 頁面清單由整理頁面 UI 提供
         opts["pages"] = [{"src": files[0], "page": 2, "rotate": 90}, {"src": files[0], "page": 0, "rotate": 0}]
+    if tool.id == "ocr":
+        from pdf_master.ocr import available_languages
+        if not available_languages():
+            pytest.skip("這台電腦沒有 Windows OCR 語言")
+        opts["pages_mode"] = "all"      # 測試用 PDF 本身已有文字
     if tool.id == "sign":
         opts["placements"] = [{"page": 0, "kind": "text", "text": "OK", "color": (0, 0, 0), "rect": [72, 72, 120, 90]}]
     if tool.id == "unlock":

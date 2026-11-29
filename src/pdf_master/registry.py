@@ -12,6 +12,7 @@ from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 from . import compare as C
 from . import dxf2pdf as D
+from . import ocr as O
 from . import html2pdf as H
 from .jobs import Job, unique_path
 from .pdf_tools import PDFMasterTools as T, parse_page_range
@@ -118,6 +119,19 @@ def _dxf(job: Job, src):
         lineweights=job.opt("lineweights", True), progress_cb=job.progress)
 
 
+def _ocr(job: Job, src):
+    output = job.opt("output", "pdf")
+    out_pdf = job.output_file(src, "_ocr", ".pdf") if output in ("pdf", "both") else None
+    out_txt = job.output_file(src, "_ocr", ".txt") if output in ("txt", "both") else None
+    return O.ocr_pdf(src, out_pdf, out_txt, lang=job.opt("lang", "auto"), quality=job.opt("quality", "standard"),
+                     pages_mode=job.opt("pages_mode", "auto"), progress_cb=job.progress)
+
+
+def _ocr_language_choices():
+    """Windows 已安裝的 OCR 語言 (啟動時偵測一次)"""
+    return [("自動（優先使用中文，同時辨識英文）", "auto")] + [(name, tag) for tag, name in O.available_languages()]
+
+
 def _split(job: Job, src):
     total = T.page_count(src)
     mode = job.opt("mode")
@@ -203,6 +217,16 @@ TOOLS: List[Tool] = [
              Choice("level", "壓縮程度", [("推薦（品質與大小兼顧）", "recommended"),
                                       ("低壓縮（高畫質）", "low"), ("極限壓縮（檔案最小）", "extreme")])],
          tip="壓縮效果主要來自圖片；純文字 PDF 縮小幅度有限，若結果沒有變小會保留原始內容。"),
+    Tool("ocr", "OCR 文字辨識", "🔍", "optimize", "把掃描檔或圖片中的文字辨識出來，轉成可搜尋、可複製文字的 PDF，或輸出文字檔。",
+         PDF + IMAGES, "開始辨識", _ocr, options=[
+             Choice("output", "輸出格式", [("可搜尋 PDF（外觀不變，可搜尋與複製文字）", "pdf"),
+                                         ("可搜尋 PDF + 文字檔 (.txt)", "both"), ("只輸出文字檔 (.txt)", "txt")]),
+             Choice("lang", "辨識語言", _ocr_language_choices()),
+             Choice("quality", "辨識精細度", [("標準（300 DPI）", "standard"), ("高（400 DPI，小字較準確，較慢）", "high"),
+                                            ("快速（200 DPI）", "fast")]),
+             Choice("pages_mode", "辨識範圍", [("自動（只辨識沒有文字的頁面）", "auto"), ("所有頁面", "all")]),
+         ], tip="使用 Windows 內建的 OCR 引擎，在本機辨識、不需另外安裝；辨識語言取決於 Windows 已安裝的語言。"
+                "原稿越清晰（建議 300 DPI 掃描）辨識越準確。"),
     Tool("repair", "修復 PDF", "🩹", "optimize", "重建損毀或無法開啟的 PDF 結構。",
          PDF, "修復 PDF", _simple(T.repair_pdf, "_repaired")),
 
