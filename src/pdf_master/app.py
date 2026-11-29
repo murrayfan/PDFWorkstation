@@ -1,13 +1,14 @@
 """主視窗：首頁工具格 + 分類導覽 + 由工具註冊表自動產生的工具頁 + 日誌區。"""
 import html
 import os
+import shutil
 import sys
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+    QApplication, QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSplitter, QStackedWidget,
     QVBoxLayout, QWidget,
@@ -346,6 +347,13 @@ class MainWindow(QMainWindow):
         self.output_dir = OutputDirSelector(panel)
         self.output_dir.changed.connect(self._output_dir_changed)
         row.addWidget(self.output_dir)
+        self.ask_name = QCheckBox("詢問檔名", panel)
+        self.ask_name.setToolTip("只處理 1 個檔案、產出 1 個檔案時，完成後跳出「另存新檔」視窗，可修改檔名與位置；"
+                                 "批次處理多個檔案時一律自動命名。")
+        self.ask_name.setChecked(app_settings().value("output/ask_name", True, type=bool))
+        self.ask_name.toggled.connect(lambda on: app_settings().setValue("output/ask_name", on))
+        row.addSpacing(8)
+        row.addWidget(self.ask_name)
         row.addSpacing(8)
         row.addWidget(btn_clear)
         lay.addLayout(row)
@@ -420,6 +428,7 @@ class MainWindow(QMainWindow):
         worker.progress.connect(self.on_progress)
         worker.done.connect(self.on_done)
         self._running_page = page
+        self._running_files = list(files)
         worker.finished.connect(self.on_thread_done)  # 執行緒真正結束才解除鎖定
         self.worker = worker
         self.set_busy(True)
@@ -448,7 +457,37 @@ class MainWindow(QMainWindow):
         if info.get("message"):
             self.append_log(info["message"])
 
+    def ask_save_name(self, result: dict) -> None:
+        """單一檔案、單一輸出時：讓使用者在「另存新檔」視窗修改檔名與位置 (預設為自動命名的結果)。"""
+        page = getattr(self, "_running_page", None)
+        outs = result["outputs"]
+        if (page is None or page.tool.combine or result["cancelled"] or result["failures"]
+                or len(getattr(self, "_running_files", [])) != 1 or len(outs) != 1
+                or not os.path.isfile(outs[0]) or not self.ask_name.isChecked()):
+            return
+        produced = outs[0]
+        ext = os.path.splitext(produced)[1]
+        kind = f"{ext[1:].upper()} 檔案 (*{ext})" if ext else "所有檔案 (*)"
+        target, _ = QFileDialog.getSaveFileName(self, f"儲存 {page.tool.name} 結果", produced, kind)
+        if not target:
+            self.append_log("  ℹ 已使用自動命名的檔名")
+            return
+        if ext and not os.path.splitext(target)[1]:
+            target += ext
+        if os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(produced)):
+            return
+        try:
+            if os.path.exists(target):          # 存檔視窗已確認過要取代
+                os.remove(target)
+            shutil.move(produced, target)
+        except OSError as e:
+            QMessageBox.warning(self, page.tool.name,
+                                f"無法儲存到：\n{target}\n\n{e}\n\n檔案仍保留在：\n{produced}")
+            return
+        result["outputs"] = [target]
+
     def on_done(self, result: dict):
+        self.ask_save_name(result)
         outputs, failures, cancelled = result["outputs"], result["failures"], result["cancelled"]
         self.progress_bar.setValue(100 if not cancelled else self.progress_bar.value())
         for path in outputs[:8]:

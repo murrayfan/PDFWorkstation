@@ -222,7 +222,7 @@ class OutputDirSelector(QFrame):
         lbl = QLabel("📁 輸出位置：", self)
         lbl.setObjectName("muted")
         self.combo = QComboBox(self)
-        self.combo.setMinimumWidth(320)
+        self.combo.setMinimumWidth(240)
         self.combo.setMaximumWidth(520)
         lay.addWidget(lbl)
         lay.addWidget(self.combo, 1)

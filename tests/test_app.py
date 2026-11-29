@@ -123,3 +123,40 @@ def test_file_list_after_run_keeps_only_failures(window, tmp_path):
     assert merge.file_list.count() == 3
     w.on_done({"outputs": ["out.pdf"], "failures": [], "cancelled": False})
     assert merge.file_list.count() == 0
+
+
+def test_single_file_asks_for_name(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    w, _ = window
+    produced = tmp_path / "report_rotated.pdf"
+    produced.write_bytes(b"%PDF-1.4 out")
+    w._running_page = w.tool_pages["rotate"]
+    w._running_files = [str(tmp_path / "report.pdf")]
+    asked = []
+
+    def fake_save(parent, title, start, filt):
+        asked.append(start)
+        return str(tmp_path / "合約_最終版"), filt      # 沒打副檔名 → 自動補上 .pdf
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", fake_save)
+    result = {"outputs": [str(produced)], "failures": [], "cancelled": False}
+    w.ask_save_name(result)
+    assert asked == [str(produced)]                         # 預設填入自動命名的結果
+    assert result["outputs"] == [str(tmp_path / "合約_最終版.pdf")]
+    assert (tmp_path / "合約_最終版.pdf").read_bytes() == b"%PDF-1.4 out" and not produced.exists()
+
+    # 批次 (多個輸入)、關閉選項、取消、失敗 → 不跳視窗
+    asked.clear()
+    p2 = tmp_path / "b.pdf"
+    p2.write_bytes(b"x")
+    w._running_files = ["a.pdf", "b.pdf"]
+    w.ask_save_name({"outputs": [str(p2)], "failures": [], "cancelled": False})
+    w._running_files = ["b.pdf"]
+    w.ask_save_name({"outputs": [str(p2)], "failures": [("x", "壞")], "cancelled": False})
+    w.ask_save_name({"outputs": [str(p2)], "failures": [], "cancelled": True})
+    w.ask_name.setChecked(False)
+    w.ask_save_name({"outputs": [str(p2)], "failures": [], "cancelled": False})
+    assert asked == [] and p2.exists()
+
+    # 選項會記住
+    from pdf_master.widgets import app_settings
+    assert app_settings().value("output/ask_name", True, type=bool) is False

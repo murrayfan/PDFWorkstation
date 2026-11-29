@@ -109,3 +109,10 @@ def _isolated_signature_dir(tmp_path, monkeypatch):
 def _isolated_settings(tmp_path, monkeypatch):
     """使用者設定改寫到暫存 ini，測試不修改 Windows 登錄中的真實設定"""
     monkeypatch.setenv("PDFMASTER_SETTINGS_INI", str(tmp_path / "settings.ini"))
+
+
+@pytest.fixture(autouse=True)
+def _no_blocking_save_dialog(monkeypatch):
+    """單一檔案完成後的「另存新檔」視窗預設當作按取消 (自動命名)，避免測試卡住；個別測試可再覆寫"""
+    from PySide6.QtWidgets import QFileDialog
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: ("", ""))
