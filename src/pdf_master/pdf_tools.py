@@ -68,6 +68,11 @@ class PdfLockedError(ValueError):
         super().__init__(f"「{os.path.basename(path)}」有密碼保護，請先使用「解除密碼」工具後再處理。")
 
 
+# Office 以程式自動操作時，預設會執行文件內的巨集 (msoAutomationSecurityLow)；
+# 轉檔前設為「強制停用」，只影響本次啟動的 Office，不會改動使用者的 Office 設定。
+MSO_AUTOMATION_SECURITY_FORCE_DISABLE = 3
+
+
 def _open_pdf(path: str) -> "fitz.Document":
     """以 PyMuPDF 開啟 PDF；有開啟密碼時拋出中文說明的 PdfLockedError"""
     doc = fitz.open(path)
@@ -529,7 +534,9 @@ class PDFMasterTools:
             word = win32com.client.DispatchEx("Word.Application")
             word.Visible = False
             word.DisplayAlerts = False
-            doc = word.Documents.Open(abs_doc_path, ReadOnly=True)
+            word.AutomationSecurity = MSO_AUTOMATION_SECURITY_FORCE_DISABLE   # 不執行文件中的巨集
+            doc = word.Documents.Open(abs_doc_path, ReadOnly=True, AddToRecentFiles=False,
+                                      ConfirmConversions=False)
             # 17 = wdExportFormatPDF
             doc.ExportAsFixedFormat(abs_output_pdf, 17)
         finally:
@@ -572,6 +579,7 @@ class PDFMasterTools:
         pres = None
         try:
             ppt = win32com.client.DispatchEx("PowerPoint.Application")
+            ppt.AutomationSecurity = MSO_AUTOMATION_SECURITY_FORCE_DISABLE    # 不執行簡報中的巨集
             # 32 = ppSaveAsPDF
             pres = ppt.Presentations.Open(abs_ppt_path, ReadOnly=True, Untitled=False, WithWindow=False)
             pres.SaveAs(abs_output_pdf, 32)
@@ -673,7 +681,11 @@ class PDFMasterTools:
         out.close()
         for d in sources.values():
             d.close()
-        os.replace(tmp, output_pdf)
+        try:
+            os.replace(tmp, output_pdf)       # 原子取代：原檔要嘛不變，要嘛是完整的新檔
+        except OSError:
+            os.remove(tmp)                    # 例如原檔正被其他程式開啟；原檔不受影響
+            raise
         if progress_cb:
             progress_cb({"current": 1, "total": 1, "message": f"  已輸出 {len(pages)} 頁"})
         return output_pdf
@@ -875,16 +887,39 @@ class PDFMasterTools:
         progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None
     ) -> str:
         """
-        永久塗黑關鍵字 (以逗號或換行分隔)。文字會從檔案中真正移除，無法復原或複製；
-        同時清除文件屬性中的作者等中繼資料。
+        永久塗黑關鍵字 (以逗號或換行分隔)。文字會從檔案中真正移除，無法復原或複製。
+        除了頁面內容，也清除關鍵字可能殘留的其他地方：書籤、註解、表單欄位、
+        文件屬性與 XMP 中繼資料、JavaScript、頁面縮圖。
         """
         words = [w.strip() for w in keywords.replace("，", ",").replace("\n", ",").split(",") if w.strip()]
         if not words:
             raise ValueError("請輸入要塗黑的文字。")
+
+        def has_kw(text) -> bool:
+            return bool(text) and any(w in str(text) for w in words)
+
+        def mask(text: str) -> str:
+            for w in words:
+                text = text.replace(w, "█" * len(w))
+            return text
+
         doc = _open_pdf(pdf_path)
         total = len(doc)
-        hits = 0
+        hits = extra = 0
         for idx, page in enumerate(doc, start=1):
+            # 註解 / 表單欄位的文字內容 (不會被 search_for 找到)
+            for annot in list(page.annots() or []):
+                info = annot.info
+                if has_kw(info.get("content")) or has_kw(info.get("title")) or has_kw(info.get("subject")):
+                    page.delete_annot(annot)
+                    extra += 1
+            for widget in list(page.widgets() or []):
+                if has_kw(widget.field_value) or has_kw(widget.field_label):
+                    if isinstance(widget.field_value, str):
+                        widget.field_value = mask(widget.field_value)
+                    widget.field_label = mask(widget.field_label or "")
+                    widget.update()
+                    extra += 1
             for w in words:
                 for r in page.search_for(w):
                     page.add_redact_annot(r, fill=(0, 0, 0))
@@ -892,12 +927,26 @@ class PDFMasterTools:
             page.apply_redactions()
             if progress_cb:
                 progress_cb({"current": idx, "total": total})
-        doc.set_metadata({})
+
+        toc = doc.get_toc(simple=False)
+        if any(has_kw(t[1]) for t in toc):
+            extra += sum(1 for t in toc if has_kw(t[1]))
+            doc.set_toc([[t[0], mask(t[1]), t[2], t[3]] if len(t) > 3 else [t[0], mask(t[1]), t[2]] for t in toc])
+        # 文件屬性、XMP、JavaScript、內嵌縮圖 (縮圖可能是塗黑前的頁面影像)
+        doc.scrub(metadata=True, xml_metadata=True, javascript=True, thumbnails=True,
+                  attached_files=False, embedded_files=False, clean_pages=False, hidden_text=False,
+                  redactions=False, redact_images=0, remove_links=False, reset_fields=False, reset_responses=False)
+        has_attachments = doc.embfile_count() > 0
         doc.save(output_pdf, garbage=4, deflate=True, clean=True)
         doc.close()
         if progress_cb:
-            progress_cb({"current": total, "total": total,
-                         "message": f"  共塗黑 {hits} 處" if hits else "  ⚠ 找不到符合的文字（掃描檔請先 OCR）"})
+            msg = f"  共塗黑 {hits} 處" if hits else "  ⚠ 頁面中找不到符合的文字（掃描檔請先 OCR）"
+            if extra:
+                msg += f"；另清除書籤 / 註解 / 表單中的 {extra} 處"
+            progress_cb({"current": total, "total": total, "message": msg})
+            if has_attachments:
+                progress_cb({"current": total, "total": total,
+                             "message": "  ⚠ 此 PDF 含有附件檔，附件內容無法自動塗黑，請自行確認"})
         return output_pdf
 
     # ==================== 最佳化 ====================

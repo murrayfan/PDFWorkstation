@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 from PySide6.QtCore import QThread, Signal
 
 from .errors import friendly_error
-from .jobs import Job
+from .jobs import Job, replace_file, unique_path
 from .registry import Tool
 
 
@@ -50,13 +50,22 @@ class ToolWorker(QThread):
         cancelled = False
 
         if self.tool.combine:
-            job = Job(self.options, target=self.target, progress=self._make_cb(0, 1))
+            # 先寫入暫存檔，成功後才取代目標：中途失敗或取消時，目標位置原有的檔案保持不變
+            tmp = unique_path(f"{self.target}.part") if self.target else None
+            job = Job(self.options, target=tmp, progress=self._make_cb(0, 1))
             try:
-                outputs.append(self.tool.run(job, self.files))
+                result = self.tool.run(job, self.files)
+                if tmp and result == tmp:
+                    replace_file(tmp, self.target)
+                    result = self.target
+                outputs.append(result)
             except _Cancelled:
                 cancelled = True
             except Exception as e:
                 failures.append((self.target or "", friendly_error(e, self.target or "")))
+            finally:
+                if tmp and os.path.exists(tmp):
+                    os.remove(tmp)
         else:
             n = len(self.files)
             for i, src in enumerate(self.files):
@@ -70,9 +79,11 @@ class ToolWorker(QThread):
                     result = self.tool.run(job, src)
                     outputs.extend(result if isinstance(result, list) else [result])
                 except _Cancelled:
+                    job.cleanup()               # 刪除做到一半的輸出檔
                     cancelled = True
                     break
                 except Exception as e:
+                    job.cleanup()
                     failures.append((src, friendly_error(e, src)))
 
         self.done.emit({"outputs": outputs, "failures": failures, "cancelled": cancelled})

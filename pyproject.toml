@@ -1,11 +1,12 @@
 [project]
 name = "pdf-master"
-version = "4.3.1"
+version = "4.4.0"
 description = "PDF 文件工作站 (PDF Workstation)：本機離線 PDF 工具，整理、轉檔、編輯、簽署、比較與安全性"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "cryptography>=44",
+    "defusedxml>=0.7.1",
     "ezdxf>=1.4.5",
     "openpyxl>=3.1.5",
     "pdf2docx>=0.5.13",

@@ -1,5 +1,4 @@
-"""HTML 轉 PDF：網址處理、本機檔與 HTTP 網址轉換 (本機伺服器，不需網路)、選項、取消、頁面 UI。"""
-import functools
+"""HTML 轉 PDF：本機檔轉換、選項、取消、全離線 (拒絕網址、封鎖網頁中的外部資源)。"""
 import http.server
 import os
 import threading
@@ -33,26 +32,47 @@ def html_file(tmp_path):
     return str(p)
 
 
+# ---------------------------------------------------------------- 全離線
 @pytest.fixture
-def http_url(tmp_path):
-    (tmp_path / "site").mkdir()
-    (tmp_path / "site" / "index.html").write_text(HTML, encoding="utf-8")
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path / "site"))
-    handler.log_message = lambda *a: None
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+def counting_server():
+    """本機 HTTP 伺服器，記錄收到的請求 (用來證明瀏覽器沒有對外連線)"""
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"body{background:red}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{srv.server_address[1]}/index.html"
+    yield f"http://127.0.0.1:{srv.server_address[1]}", hits
     srv.shutdown()
 
 
-# ---------------------------------------------------------------- 網址處理
-def test_url_helpers():
-    assert H.normalize_url("  www.example.com/a ") == "https://www.example.com/a"
-    assert H.normalize_url("http://x.org") == "http://x.org"
-    assert H.is_url("https://a.b") and H.is_url("file:///C:/a.html") and not H.is_url("C:/a.html")
-    assert H.url_to_filename("https://www.example.com/news/item.html?id=1") == "www.example.com_news_item.pdf"
-    assert H.url_to_filename("https://example.com/") == "example.com.pdf"
-    assert H.url_to_filename("https://a.com/x:y*z") == "a.com_x_y_z.pdf"
+def test_remote_sources_rejected(tmp_path):
+    assert H.is_remote("https://a.b") and H.is_remote("http://x") and not H.is_remote("C:/a.html")
+    assert not H.is_remote("file:///C:/a.html")
+    with pytest.raises(ValueError, match="不支援網址"):
+        H.html_to_pdf("https://www.example.com", str(tmp_path / "x.pdf"))
+    assert "--remote-allow-origins=*" not in H.OFFLINE_ARGS
+
+
+@needs_browser
+def test_external_resources_are_blocked(tmp_path, counting_server):
+    base, hits = counting_server
+    page = tmp_path / "ext.html"
+    page.write_text(f"""<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="{base}/style.css"><script src="{base}/app.js"></script></head>
+<body><h1>離線測試</h1><img src="{base}/logo.png"><iframe src="{base}/frame.html"></iframe>
+<script>fetch("{base}/api").catch(()=>{{}}); new Image().src = "{base}/beacon.gif";</script></body></html>""",
+                    encoding="utf-8")
+    out = H.html_to_pdf(str(page), str(tmp_path / "ext.pdf"), wait_ms=1500)
+    assert "離線測試" in all_text(out)
+    assert hits == []                                     # 沒有任何一個外部資源被請求
 
 
 def test_browser_not_found(monkeypatch):
@@ -99,19 +119,6 @@ def test_background_option(tmp_path, html_file):
 
 
 @needs_browser
-def test_http_url(tmp_path, http_url):
-    out = H.html_to_pdf(http_url, str(tmp_path / "web.pdf"), wait_ms=0)
-    assert "第 150 段" in all_text(out)
-
-
-@needs_browser
-def test_unreachable_url_friendly_error(tmp_path):
-    with pytest.raises(ValueError, match="無法開啟"):
-        H.html_to_pdf("http://127.0.0.1:9/", str(tmp_path / "x.pdf"), wait_ms=0)
-    assert not os.path.exists(tmp_path / "x.pdf")
-
-
-@needs_browser
 def test_cancel_cleans_up_browser(tmp_path, html_file, monkeypatch):
     profiles = []
     orig = H.HeadlessBrowser.__init__
@@ -133,40 +140,3 @@ def test_cancel_cleans_up_browser(tmp_path, html_file, monkeypatch):
         H.html_to_pdf(html_file, str(tmp_path / "c.pdf"), progress_cb=cb)
     b = profiles[0]
     assert b.proc.poll() is not None and not os.path.exists(b.profile)
-
-
-# ---------------------------------------------------------------- UI
-def test_html_page_urls(tmp_path):
-    from PySide6.QtWidgets import QApplication
-    from pdf_master.html_page import HtmlPage
-    from pdf_master.registry import TOOLS_BY_ID
-    qapp = QApplication.instance() or QApplication([])
-    page = HtmlPage(TOOLS_BY_ID["html2pdf"], lambda *_: None)
-    try:
-        page.url_edit.setText("example.com https://a.org/x,https://b.org/yhttps://c.org example.com")
-        page.add_url_from_edit()
-        assert page.input_files() == ["https://example.com", "https://a.org/x", "https://b.org/y", "https://c.org"]
-        assert page.url_edit.text() == ""
-        opts = page.option_values()
-        assert opts["url_dir"].endswith("Downloads") or os.path.isdir(opts["url_dir"])
-        assert opts["page_size"] == "A4" and opts["single_page"] is False
-        assert page.validate() is None
-    finally:
-        page.deleteLater()
-        qapp.processEvents()
-
-
-@needs_browser
-def test_url_goes_to_selected_output_dir(tmp_path, http_url):
-    from PySide6.QtWidgets import QApplication
-    from pdf_master.registry import TOOLS_BY_ID, default_options
-    from pdf_master.worker import ToolWorker
-    QApplication.instance() or QApplication([])
-    out = tmp_path / "chosen"
-    out.mkdir()
-    opts = default_options(TOOLS_BY_ID["html2pdf"]) | {"url_dir": str(tmp_path / "downloads"), "wait": 0}
-    w = ToolWorker(TOOLS_BY_ID["html2pdf"], [http_url], opts, out_dir=str(out))
-    result = {}
-    w.done.connect(result.update)
-    w.run()
-    assert not result["failures"] and os.path.dirname(result["outputs"][0]) == str(out)

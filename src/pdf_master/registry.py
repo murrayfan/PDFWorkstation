@@ -6,7 +6,6 @@ UI 頁面與背景任務皆由此自動產生；新增工具只需在 TOOLS 加�
 - 一般工具 (combine=False)：run(job, src) -> str | list[str]，每個輸入檔各呼叫一次
 - 合併類 (combine=True)   ：run(job, files) -> str，所有輸入檔一次處理，輸出到 job.target
 """
-import os
 from dataclasses import dataclass, field
 from typing import Any, Callable, List, Optional, Sequence, Tuple
 
@@ -14,7 +13,7 @@ from . import compare as C
 from . import dxf2pdf as D
 from . import ocr as O
 from . import html2pdf as H
-from .jobs import Job, unique_path
+from .jobs import Job
 from .pdf_tools import PDFMasterTools as T, parse_page_range
 
 PDF = [".pdf"]
@@ -97,15 +96,8 @@ def _compare(job: Job, files):
 
 
 def _html(job: Job, src):
-    if H.is_url(src):
-        # 網址沒有「原始資料夾」：未指定輸出資料夾時存到「下載」
-        out_dir = job.out_dir or job.opt("url_dir") or os.path.expanduser("~")
-        os.makedirs(out_dir, exist_ok=True)
-        out = unique_path(os.path.join(out_dir, H.url_to_filename(src)))
-    else:
-        out = job.output_file(src, "", ".pdf")
     return H.html_to_pdf(
-        src, out, page_size=job.opt("page_size", "A4"), landscape=job.opt("orientation") == "landscape",
+        src, job.output_file(src, "", ".pdf"), page_size=job.opt("page_size", "A4"), landscape=job.opt("orientation") == "landscape",
         margin=job.opt("margin", "normal"), background=job.opt("background", True),
         single_page=job.opt("single_page", False), screen_media=job.opt("screen_media", False),
         wait_ms=job.opt("wait", 1000), progress_cb=job.progress)
@@ -243,8 +235,8 @@ TOOLS: List[Tool] = [
          [".docx", ".doc"], "轉換為 PDF", _office(T.word_to_pdf), tip="需要安裝 Microsoft Word。"),
     Tool("ppt2pdf", "PowerPoint 轉 PDF", "📽️", "to_pdf", "以本機 Microsoft PowerPoint 轉換投影片。",
          [".pptx", ".ppt"], "轉換為 PDF", _office(T.ppt_to_pdf), tip="需要安裝 Microsoft PowerPoint。"),
-    Tool("html2pdf", "HTML 轉 PDF", "🌐", "to_pdf", "把網頁網址或 .html 檔轉成 PDF，完整顯示 JavaScript 動態內容。",
-         [".html", ".htm", ".mhtml", ".mht"], "轉換為 PDF", _html, page="html", options=[
+    Tool("html2pdf", "HTML 轉 PDF", "🌐", "to_pdf", "把本機的 .html 網頁檔轉成 PDF，完整顯示 JavaScript 動態內容。",
+         [".html", ".htm", ".mhtml", ".mht"], "轉換為 PDF", _html, options=[
              Choice("page_size", "紙張", [("A4", "A4"), ("Letter", "Letter"), ("A3", "A3"), ("Legal", "Legal")]),
              Choice("orientation", "方向", [("直向", "portrait"), ("橫向", "landscape")]),
              Choice("margin", "邊界", [("標準", "normal"), ("小", "small"), ("無", "none"), ("大", "large")]),
@@ -253,7 +245,8 @@ TOOLS: List[Tool] = [
              Check("background", "列印背景顏色與圖片"),
              Check("screen_media", "使用螢幕顯示樣式（與瀏覽器畫面一致，不套用列印樣式）", default=False),
              Check("single_page", "整頁輸出成一張長頁面（不分頁）", default=False),
-         ], tip="使用本機 Microsoft Edge（Windows 內建）轉換，不需另外安裝；需要登入才能瀏覽的網頁無法轉換。"),
+         ], tip="全離線轉換：不支援網址，網頁中引用的網路圖片、字型、樣式不會被下載（請先在瀏覽器「另存為完整網頁」）。"
+             "使用 Windows 內建的 Microsoft Edge，並已封鎖所有網路連線。"),
     Tool("excel2pdf", "Excel 轉 PDF", "📊", "to_pdf", "每個工作表各輸出一份 PDF；未安裝 Excel 時使用內建引擎。",
          [".xlsx", ".xlsm", ".xls"], "轉換為 PDF", _excel, options=[
              Choice("orientation", "紙張方向", [("自動（寬表格橫向）", "auto"), ("橫向", "landscape"),

@@ -1,6 +1,8 @@
 """主視窗冒煙測試：首頁、導覽、選項連動、驗證、任務執行中不會重複啟動。"""
 import time
 
+import pymupdf
+
 import pytest
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -160,3 +162,21 @@ def test_single_file_asks_for_name(window, tmp_path, monkeypatch):
     # 選項會記住
     from pdf_master.widgets import app_settings
     assert app_settings().value("output/ask_name", True, type=bool) is False
+
+
+def test_combine_cannot_save_over_input(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    w, _ = window
+    a = tmp_path / "a.pdf"
+    b = tmp_path / "b.pdf"
+    for p in (a, b):
+        doc = pymupdf.open()
+        doc.new_page()
+        doc.save(p)
+    original = a.read_bytes()
+    page = w.tool_pages["merge"]
+    page.file_list.add_paths([str(a), str(b)])
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *x, **k: (str(a).upper(), ""))
+    w.run_tool("merge")
+    assert w.worker is None and any("正在處理的檔案" in m for m in w.warnings)
+    assert a.read_bytes() == original

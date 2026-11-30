@@ -167,8 +167,9 @@ class ExcelConverter:
             excel.Visible = False
             excel.DisplayAlerts = False
             excel.ScreenUpdating = False
+            excel.AutomationSecurity = 3   # msoAutomationSecurityForceDisable：不執行活頁簿中的巨集
 
-            wb = excel.Workbooks.Open(abs_excel_path, ReadOnly=True, UpdateLinks=False)
+            wb = excel.Workbooks.Open(abs_excel_path, ReadOnly=True, UpdateLinks=False, AddToMru=False)
             sheets_to_export = []
             for sheet in wb.Worksheets:
                 if include_hidden or sheet.Visible == -1:

@@ -1,4 +1,4 @@
-PDF 文件工作站 (PDF Workstation) v4.3.1
+PDF 文件工作站 (PDF Workstation) v4.4.0
 ========================================
 
 本機離線的 PDF 工具，共 27 種功能：整理頁面、合併、分割、壓縮、轉檔、
@@ -12,7 +12,7 @@ OCR 文字辨識、CAD 圖面轉檔、簽署、比較、加密等。所有檔案
 【系統需求】
 - Windows 10 / 11（64 位元）
 - Word / PowerPoint 轉 PDF：需要安裝 Microsoft Office
-- HTML 轉 PDF：使用 Windows 內建的 Microsoft Edge
+- HTML 轉 PDF：只能轉換本機的 .html 檔（全離線，不支援網址），使用 Windows 內建的 Microsoft Edge
 - CAD 轉 PDF：DXF 可直接轉換；DWG 需另外安裝免費的 ODA File Converter
 - OCR 文字辨識：使用 Windows 內建的 OCR，需安裝對應語言（繁體中文 Windows 通常已內建）
 

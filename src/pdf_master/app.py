@@ -1,7 +1,6 @@
 """主視窗：首頁工具格 + 分類導覽 + 由工具註冊表自動產生的工具頁 + 日誌區。"""
 import html
 import os
-import shutil
 import sys
 from typing import Dict, List, Optional
 
@@ -21,8 +20,8 @@ from .styles import build_stylesheet, light_palette
 from .compare_page import ComparePage
 from .organize import OrganizePage
 from .sign import SignPage
-from .html_page import HtmlPage
 from .tool_page import PAGE_PAD, ToolPage
+from .jobs import replace_file, same_file
 from .widgets import OutputDirSelector, app_settings
 from .worker import ToolWorker
 
@@ -267,7 +266,7 @@ class MainWindow(QMainWindow):
         for cat_id, cat_name in CATEGORIES:
             self._add_nav_header(cat_name)
             for tool in (t for t in TOOLS if t.category == cat_id):
-                page_cls = {"organize": OrganizePage, "sign": SignPage, "compare": ComparePage, "html": HtmlPage}.get(tool.page, ToolPage)
+                page_cls = {"organize": OrganizePage, "sign": SignPage, "compare": ComparePage}.get(tool.page, ToolPage)
                 page = page_cls(tool, self.append_log)
                 page.run_requested.connect(self.run_tool)
                 self.tool_pages[tool.id] = page
@@ -418,6 +417,10 @@ class MainWindow(QMainWindow):
             target, _ = QFileDialog.getSaveFileName(self, f"儲存 {tool.name} 結果", start, f"*{ext}")
             if not target:
                 return
+            # 不可存成正在處理的檔案 (整理頁面例外：它設計為可安全地存回原檔)
+            if tool.id != "organize" and any(same_file(target, f) for f in files):
+                QMessageBox.warning(self, tool.name, "不能存成正在處理的檔案，以免原檔被覆蓋。\n請換一個檔名。")
+                return
 
         self.progress_bar.setValue(0)
         self.append_log("─" * 48)
@@ -474,12 +477,10 @@ class MainWindow(QMainWindow):
             return
         if ext and not os.path.splitext(target)[1]:
             target += ext
-        if os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(produced)):
+        if same_file(target, produced):
             return
         try:
-            if os.path.exists(target):          # 存檔視窗已確認過要取代
-                os.remove(target)
-            shutil.move(produced, target)
+            replace_file(produced, target)      # 存檔視窗已確認過要取代；中途失敗也不會遺失任何一方
         except OSError as e:
             QMessageBox.warning(self, page.tool.name,
                                 f"無法儲存到：\n{target}\n\n{e}\n\n檔案仍保留在：\n{produced}")

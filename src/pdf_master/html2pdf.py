@@ -1,6 +1,10 @@
 """
-HTML / 網頁轉 PDF：以本機 Microsoft Edge (或 Chrome) 的無頭模式算圖，透過 DevTools 協定列印。
-- 不需額外安裝或打包瀏覽器引擎 (Windows 10/11 內建 Edge)
+HTML 轉 PDF：以本機 Microsoft Edge (或 Chrome) 的無頭模式算圖，透過 DevTools 協定列印。
+- 只轉換本機 .html 檔，不接受網址 (本程式必須全離線)
+- 雙層封鎖網路：
+  1. 瀏覽器參數：所有連線導向不存在的 Proxy、DNS 一律解析失敗、關閉背景服務 / 元件更新 / 遙測
+  2. 頁面層級：DevTools Network.setBlockedURLs 擋下 http / https / ws / ftp 等所有網路請求
+  註：Edge 主程式可能仍透過 Windows 系統網路連到微軟 (如帳號服務)，這無法以參數完全阻擋。
 - 完整執行 JavaScript，可設定紙張、方向、邊界、背景、螢幕樣式、單頁長圖
 - 純背景執行緒可用 (不依賴 Qt)
 """
@@ -12,7 +16,6 @@ import shutil
 import subprocess
 import tempfile
 import time
-import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
@@ -54,30 +57,25 @@ def find_browser() -> str:
     raise BrowserNotFound()
 
 
-def is_url(s: str) -> bool:
-    return bool(re.match(r"^(https?|file)://", s.strip(), re.I))
+# 頁面中一律封鎖的網路請求 (本機 file:// 與 data: 不受影響)
+BLOCKED_URL_PATTERNS = ["http://*", "https://*", "ws://*", "wss://*", "ftp://*"]
+
+# 封鎖網路與背景服務的瀏覽器參數
+OFFLINE_ARGS = [
+    "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",   # 所有連線導向不存在的 Proxy
+    "--host-resolver-rules=MAP * ~NOTFOUND",                                    # DNS 一律解析失敗
+    "--disable-background-networking", "--disable-component-update", "--disable-domain-reliability",
+    "--disable-client-side-phishing-detection", "--disable-default-apps", "--no-pings", "--disable-quic",
+    "--metrics-recording-only", "--no-service-autorun",
+    "--disable-features=MediaRouter,DialMediaRouteProvider,OptimizationHints,Translate,"
+    "msSmartScreenProtection,AutofillServerCommunication,CertificateTransparencyComponentUpdater",
+]
 
 
-def normalize_url(s: str) -> str:
-    """使用者輸入的網址：補上 https://，去除前後空白"""
+def is_remote(s: str) -> bool:
+    """網址 (非本機檔)：本程式不接受"""
     s = s.strip()
-    if not s:
-        return s
-    if not re.match(r"^[a-z][a-z0-9+.-]*://", s, re.I):
-        s = "https://" + s
-    return s
-
-
-def url_to_filename(url: str) -> str:
-    """https://www.example.com/news/a?id=1 → www.example.com_news_a.pdf"""
-    p = urllib.parse.urlparse(url)
-    if p.scheme == "file":
-        return Path(urllib.parse.unquote(p.path)).stem + ".pdf"
-    path = p.path.strip("/").replace("/", "_")
-    path = re.sub(r"\.(html?|php|aspx?|jsp)$", "", path, flags=re.I)
-    name = p.netloc + ("_" + path if path else "")
-    name = re.sub(r'[\\/:*?"<>|\s]+', "_", name).strip("._") or "webpage"
-    return name[:120] + ".pdf"
+    return bool(re.match(r"^[a-z][a-z0-9+.-]*://", s, re.I)) and not s.lower().startswith("file://")
 
 
 # ============================================================================
@@ -158,7 +156,9 @@ class HeadlessBrowser:
         args = [
             self.exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
             "--disable-extensions", "--disable-sync", "--hide-scrollbars", "--mute-audio",
-            "--remote-allow-origins=*", "--remote-debugging-port=0", f"--user-data-dir={self.profile}",
+            # 不加 --remote-allow-origins：本程式的連線不帶 Origin，一般網頁 (會帶 Origin) 無法連入除錯埠
+            "--remote-debugging-port=0", f"--user-data-dir={self.profile}",
+            *OFFLINE_ARGS,
             "about:blank",
         ]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -232,8 +232,10 @@ def html_to_pdf(
     wait_ms: int = 1000,
     progress_cb: Progress = None,
 ) -> str:
-    """source 可為網址或本機 .html 檔路徑"""
-    url = source if is_url(source) else Path(os.path.abspath(source)).as_uri()
+    """source 為本機 .html 檔路徑 (不接受網址)"""
+    if is_remote(source):
+        raise ValueError("本程式全離線運作，不支援網址轉換，請先把網頁另存為 .html 檔。")
+    url = source if source.lower().startswith("file://") else Path(os.path.abspath(source)).as_uri()
     pw, ph = PAPER_INCH.get(page_size, PAPER_INCH["A4"])
     if landscape:
         pw, ph = ph, pw
@@ -254,6 +256,8 @@ def html_to_pdf(
         page = browser.new_page()
         try:
             page.send("Page.enable")
+            page.send("Network.enable")
+            page.send("Network.setBlockedURLs", {"urls": BLOCKED_URL_PATTERNS})   # 擋下網頁中的外部資源
             if screen_media:
                 page.send("Emulation.setEmulatedMedia", {"media": "screen"})
             content_w = round((pw - 2 * m) * 96)          # 依紙張可列印寬度排版 (CSS px)
@@ -262,7 +266,7 @@ def html_to_pdf(
             report("  載入網頁…", advance=True)
             nav = page.send("Page.navigate", {"url": url})
             if nav.get("errorText"):
-                raise ValueError(f"無法開啟「{source}」（{nav['errorText']}），請確認網址與網路連線。")
+                raise ValueError(f"無法開啟「{os.path.basename(source)}」（{nav['errorText']}）。")
             loaded = page.wait_event("Page.loadEventFired", LOAD_TIMEOUT)
             report(None if loaded else "  ⚠ 網頁載入逾時，將輸出目前已顯示的內容", advance=True)
             # 捲到底觸發延遲載入的圖片，再回到頂端
