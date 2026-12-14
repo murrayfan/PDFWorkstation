@@ -27,7 +27,7 @@ BOX = QRect(15, 10, 120, 150)   # 縮圖顯示區 (相對於格子)
 UNDO_LIMIT = 50
 BTN = 26                  # 縮圖上快捷鈕直徑
 # (提示文字, 滑鼠移上時的底色)
-PAGE_BUTTONS = (("向右旋轉 90°", "#2563eb"), ("刪除此頁", "#dc2626"))
+PAGE_BUTTONS = (("放大預覽", "#059669"), ("向右旋轉 90°", "#2563eb"), ("刪除此頁", "#dc2626"))
 SOURCE_COLORS = ["#2563eb", "#db2777", "#059669", "#d97706", "#7c3aed", "#0891b2", "#dc2626", "#4d7c0f"]
 
 Key = Tuple[str, int]
@@ -101,6 +101,7 @@ class ThumbLoader(QThread):
 # ============================================================================
 
 class PageDelegate(QStyledItemDelegate):
+    preview_clicked = Signal(int)
     rotate_clicked = Signal(int)
     delete_clicked = Signal(int)
 
@@ -113,10 +114,29 @@ class PageDelegate(QStyledItemDelegate):
         return CELL
 
     @staticmethod
-    def _buttons(cell: QRect) -> Tuple[QRect, QRect]:
+    def _buttons(cell: QRect) -> Tuple[QRect, ...]:
+        """預覽、旋轉、刪除 三顆鈕，由右往左排在縮圖右上角"""
         top = cell.top() + BOX.top() + 6
         right = cell.left() + BOX.right() - 6
-        return QRect(right - 2 * BTN - 6, top, BTN, BTN), QRect(right - BTN, top, BTN, BTN)
+        return tuple(QRect(right - BTN - i * (BTN + 6), top, BTN, BTN) for i in (2, 1, 0))
+
+    @staticmethod
+    def _draw_zoom_icon(p: QPainter, r: QRect, color: QColor):
+        """放大鏡：圓 + 右下把手 + 中間加號"""
+        c = QPointF(r.center()) + QPointF(-1.0, -1.0)
+        rad = r.width() * 0.2
+        pen = QPen(color, 1.9)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(c, rad, rad)
+        k = rad * 0.7071
+        p.drawLine(c + QPointF(k, k), c + QPointF(rad * 1.75, rad * 1.75))
+        pen.setWidthF(1.5)
+        p.setPen(pen)
+        m = rad * 0.5
+        p.drawLine(c + QPointF(-m, 0), c + QPointF(m, 0))
+        p.drawLine(c + QPointF(0, -m), c + QPointF(0, m))
 
     @staticmethod
     def _draw_rotate_icon(p: QPainter, r: QRect, color: QColor):
@@ -156,7 +176,7 @@ class PageDelegate(QStyledItemDelegate):
 
     def _paint_buttons(self, p: QPainter, cell: QRect, view):
         mouse = view.viewport().mapFromGlobal(QCursor.pos()) if view is not None else None
-        draw = (self._draw_rotate_icon, self._draw_close_icon)
+        draw = (self._draw_zoom_icon, self._draw_rotate_icon, self._draw_close_icon)
         for rect, (_tip, accent), icon in zip(self._buttons(cell), PAGE_BUTTONS, draw):
             hot = mouse is not None and rect.contains(mouse)
             rf = QRectF(rect)
@@ -283,8 +303,8 @@ class PageDelegate(QStyledItemDelegate):
     def editorEvent(self, event, model, option, index):
         if event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick):
             pos = event.position().toPoint()
-            rot, dele = self._buttons(option.rect)
-            for rect, sig in ((rot, self.rotate_clicked), (dele, self.delete_clicked)):
+            sigs = (self.preview_clicked, self.rotate_clicked, self.delete_clicked)
+            for rect, sig in zip(self._buttons(option.rect), sigs):
                 if rect.contains(pos):
                     if event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
                         sig.emit(index.row())
@@ -317,7 +337,6 @@ class PageGrid(QListWidget):
         self.setMouseTracking(True)
         self.setMinimumHeight(340)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-
     def mouseMoveEvent(self, event):
         # 快捷鈕的滑鼠移入效果與手形游標 (格子內移動時 Qt 不會自動重繪)
         pos = event.position().toPoint()
@@ -373,6 +392,17 @@ class PageGrid(QListWidget):
 #  大圖預覽
 # ============================================================================
 
+def render_page(spec: dict, px: int) -> QImage:
+    """把一頁算成最長邊 px 的圖 (含使用者設定的旋轉)"""
+    doc = _open_pdf(spec["src"])
+    try:
+        w, h, stride, data = T.render_thumbnail(doc, spec["page"], px)
+    finally:
+        doc.close()
+    img = QImage(data, w, h, stride, QImage.Format_RGB888).copy()
+    return img.transformed(QTransform().rotate(spec["rotate"])) if spec["rotate"] else img
+
+
 class PreviewDialog(QDialog):
     def __init__(self, spec: dict, parent=None):
         super().__init__(parent)
@@ -384,15 +414,7 @@ class PreviewDialog(QDialog):
         if spec.get("blank"):
             label.setText("（空白頁）")
         else:
-            doc = _open_pdf(spec["src"])
-            try:
-                w, h, stride, data = T.render_thumbnail(doc, spec["page"], 1000)
-            finally:
-                doc.close()
-            img = QImage(data, w, h, stride, QImage.Format_RGB888).copy()
-            if spec["rotate"]:
-                img = img.transformed(QTransform().rotate(spec["rotate"]))
-            label.setPixmap(QPixmap.fromImage(img))
+            label.setPixmap(QPixmap.fromImage(render_page(spec, 1000)))
         scroll = QScrollArea(self)
         scroll.setWidget(label)
         scroll.setWidgetResizable(True)
@@ -438,6 +460,7 @@ class OrganizePage(QWidget):
             ("blank", "＋ 空白頁", "在選取頁面之後插入空白頁", self.insert_blank),
             ("reverse", "⇅ 反轉順序", "選取 2 頁以上時只反轉選取範圍", self.reverse),
             ("undo", "↶ 復原", "復原上一步 (Ctrl+Z)", self.undo),
+            ("clear", "清空", "移除所有頁面（可復原）", self.clear),
         ):
             b = QPushButton(text, self)
             b.setToolTip(tip)
@@ -447,11 +470,7 @@ class OrganizePage(QWidget):
         bar.addStretch()
         self.lbl_count = QLabel("", self)
         self.lbl_count.setObjectName("countLabel")
-        b_clear = QPushButton("清空", self)
-        b_clear.setObjectName("linkBtn")
-        b_clear.clicked.connect(self.clear)
         bar.addWidget(self.lbl_count)
-        bar.addWidget(b_clear)
         lay.addLayout(bar)
 
         self.grid = PageGrid(self)
@@ -461,15 +480,15 @@ class OrganizePage(QWidget):
         self.delegate.delete_clicked.connect(lambda row: self._delete_rows([row]))
         self.grid.files_dropped.connect(self.add_files)
         self.grid.delete_pressed.connect(self.delete_selected)
-        self.grid.itemDoubleClicked.connect(self.preview)
+        self.delegate.preview_clicked.connect(lambda row: self.preview(self.grid.item(row)))
         self.grid.setContextMenuPolicy(Qt.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self._context_menu)
         self.grid.model().rowsMoved.connect(lambda *_: self._changed())
         self.grid.itemSelectionChanged.connect(self._update_buttons)
         lay.addWidget(self.grid, 1)
 
-        tip = QLabel("💡 拖曳縮圖調整順序；滑鼠移到縮圖上可快速旋轉 ↻ 或刪除 ✕；"
-                     "雙擊放大預覽；Ctrl / Shift 可多選。加入多個 PDF 時以彩色字母標示來源。", self)
+        tip = QLabel("💡 拖曳縮圖調整順序；滑鼠移到縮圖上可按 🔍 放大預覽、"
+                     "↻ 旋轉或 ✕ 刪除；Ctrl / Shift 可多選。加入多個 PDF 時以彩色字母標示來源。", self)
         tip.setObjectName("tip")
         tip.setWordWrap(True)
         lay.addWidget(tip)
@@ -679,6 +698,7 @@ class OrganizePage(QWidget):
             self.buttons[k].setEnabled(has_sel)
         self.buttons["reverse"].setEnabled(self.grid.count() > 1)
         self.buttons["undo"].setEnabled(bool(self._history))
+        self.buttons["clear"].setEnabled(self.grid.count() > 0)
 
     def _on_thumb(self, src: str, pno: int, img: QImage):
         self.thumbs[(src, pno)] = img

@@ -172,3 +172,44 @@ def test_ui_drag_reorder_is_undoable(page, tmp_path, make_pdf):
     assert [s["page"] for s in page.specs()] == [1, 2, 0]
     page.undo()
     assert [s["page"] for s in page.specs()] == [0, 1, 2]
+
+
+
+def test_ui_page_buttons(page, tmp_path, make_pdf, monkeypatch):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QStyleOptionViewItem
+    from pdf_master import organize
+    from pdf_master.organize import BOX, PageDelegate
+    page.add_files([make_pdf(tmp_path / "a.pdf", pages=3)])
+    page.grid.resize(700, 500)
+    opened = []
+    monkeypatch.setattr(organize.PreviewDialog, "exec", lambda self: opened.append(self.windowTitle()))
+
+    def click(row, which):
+        idx = page.grid.model().index(row, 0)
+        opt = QStyleOptionViewItem()
+        opt.rect = page.grid.visualRect(idx)
+        rect = PageDelegate._buttons(opt.rect)[which]
+        pos = QPointF(rect.center())
+        for t in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
+            ev = QMouseEvent(t, pos, pos, Qt.LeftButton, Qt.LeftButton if t == QEvent.MouseButtonPress else Qt.NoButton,
+                             Qt.NoModifier)
+            assert page.delegate.editorEvent(ev, page.grid.model(), opt, idx)
+
+    # 三顆鈕都在縮圖範圍內、不重疊
+    rects = PageDelegate._buttons(page.grid.visualRect(page.grid.model().index(0, 0)))
+    box = BOX.translated(page.grid.visualRect(page.grid.model().index(0, 0)).topLeft())
+    assert len(rects) == 3 and all(box.contains(r) for r in rects)
+    assert not any(a.intersects(b) for i, a in enumerate(rects) for b in rects[i + 1:])
+
+    click(1, 0)                                   # 🔍 預覽
+    assert opened == ["a.pdf － 原第 2 頁"]
+    click(1, 1)                                   # ↻ 旋轉
+    assert page.specs()[1]["rotate"] == 90
+    click(0, 2)                                   # ✕ 刪除
+    assert [s["page"] for s in page.specs()] == [1, 2]
+    page.grid.grab()
+
+    page.buttons["clear"].click()
+    assert page.grid.count() == 0 and not page.buttons["clear"].isEnabled()
